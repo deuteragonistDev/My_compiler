@@ -1,0 +1,4 @@
+# Mescle estas regras no .gitattributes da raiz, se desejar.
+.agents/skills/auditar-compilador/scripts/*.sh text eol=lf
+.agents/skills/auditar-compilador/scripts/*.py text eol=lf
+auditoria/Dockerfile text eol=lf

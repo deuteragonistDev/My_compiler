@@ -1,19 +1,22 @@
+
 # Arquivos objeto
 *.o
 *.obj
 
-# Executáveis
+# Executáveis e bibliotecas
 compiler
 *.exe
 *.out
 *.app
+*.a
+*.so
+*.dll
 
 # Atalhos do Windows
 *.lnk
 
-# Arquivos gerados / intermediários
-*.asm
-*.s
+# Arquivos assembly gerados pelo compilador
+*.cc.asm
 
 # Arquivos temporários / backups
 *~
@@ -21,8 +24,9 @@ compiler
 *.bak
 *.tmp
 *.temp
+*.log
 
-# Diretórios de build (caso existam)
+# Diretórios de build
 build/
 bin/
 obj/
@@ -33,3 +37,42 @@ Release/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Arquivos de depuração
+*.core
+core
+core.*
+*.dmp
+
+# Python - scripts de auditoria
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Relatórios gerados pela auditoria
+/RELATORIO_AUDITORIA*.md
+
+# Resultados temporários de testes
+/auditoria/logs/
+/auditoria/resultados/
+/auditoria/tmp/
+
+# Configurações pessoais do Codex
+.codex/auth.json
+.codex/sessions/
+.codex/history.jsonl
+.codex/log/
+.codex/config.local.toml
+AGENTS.override.md
+
+# Variáveis de ambiente e credenciais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Configurações locais de IDE
+.vscode/
+.idea/
