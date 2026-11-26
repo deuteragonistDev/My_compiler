@@ -271,6 +271,7 @@ void printSTFunc()
     {
       printf("\t\ttipo: %d", symbol_table_func.funcs[i].params[j].type);
       printf("\t\tnome: %s", symbol_table_func.funcs[i].params[j].name);
+      printf("\n");
     }
   }
 }

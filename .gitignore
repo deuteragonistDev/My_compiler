@@ -1,0 +1,35 @@
+# Arquivos objeto
+*.o
+*.obj
+
+# Executáveis
+compiler
+*.exe
+*.out
+*.app
+
+# Atalhos do Windows
+*.lnk
+
+# Arquivos gerados / intermediários
+*.asm
+*.s
+
+# Arquivos temporários / backups
+*~
+*.swp
+*.bak
+*.tmp
+*.temp
+
+# Diretórios de build (caso existam)
+build/
+bin/
+obj/
+Debug/
+Release/
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db
+desktop.ini

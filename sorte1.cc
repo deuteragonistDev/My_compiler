@@ -12,7 +12,7 @@ begin
     curso = "Computacao";
     conceito = 'A';
 
-    if (valor == 10)
+    if (valor != 10)
     begin
         write curso;
     end
