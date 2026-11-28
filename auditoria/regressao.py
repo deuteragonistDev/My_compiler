@@ -168,3 +168,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  observa('while (b<3) begin c=0; while (c<4) begin a=a+1; c=c+1; end b=b+1; end',12)
  observa('if (b==0) begin while (b<3) begin if (b!=1) begin a=a+1; end b=b+1; end end',2)
  observa('if (b==0) begin if (c==0) begin a=4; end end',4)
+
+ run(*flags,'-I.',str(raiz/'auditoria/tabelas.c'),'symbols.c','gen.c','-o','api')
+ saida=run('./api')
+ assert b'.label: label' in saida and b'primeiro' in saida

@@ -53,7 +53,8 @@ typedef struct st_sym_string_entry type_symbol_table_string_entry;
 // tabela de simbolos de strings
 struct st_symbol_table_strings
 {
-  type_symbol_table_string_entry string[MAX_SYMBOLS];
+  // NOVA ALTERACAO [A09]: usa a capacidade efetiva de constantes.
+  type_symbol_table_string_entry string[MAX_STRINGS];
   int n_strings;
 };
 typedef struct st_symbol_table_strings type_symbol_table_string;
