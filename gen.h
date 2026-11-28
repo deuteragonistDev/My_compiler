@@ -22,6 +22,8 @@
 void gen_id(char *name);
 // NOVA ALTERACAO [A01] [2.2, R.1]: guarda o resultado da expressao.
 void gen_assign(char *name);
+// NOVA ALTERACAO [A01] [R.1]: copia uma variavel ou literal do mesmo tipo.
+void gen_copia(char *destino, char *origem, int tipo, int tag);
 void genAdd();
 void genSub();
 void genMult();

@@ -138,7 +138,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
   for x,y in [(-2**63,2**63-1),(2**63-1,-2**63),(0,0)]:
    a,_=compile_src(f'int x; int y; begin if (x {operador} y+0) begin end end')
    a=a.replace('__var_x: dq 0',f'__var_x: dq {x}').replace('__var_y: dq 0',f'__var_y: dq {y}')
-   a=a.replace('_start:', '_start:\nmov r12,rsp').replace('pop rax\ncmp rax, 0','pop rax\ncmp rsp,r12\njne erro\ncmp rax, 0')
+   a=a.replace('\n_start:', '\n_start:\nmov r12,rsp').replace('pop rax\ncmp rax, 0','pop rax\ncmp rsp,r12\njne erro\ncmp rax, 0')
    a=a.replace('jz label0','jz label0\nmov edi,1').replace('\nlabel0:', '\nlabel0:\nxor edi,edi')
    a=a.replace('xor rdi, rdi','').replace('section .data','erro: ud2\nsection .data')
    P('obs.asm').write_text(a)
@@ -149,7 +149,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  # NOVA ALTERACAO [A01] [2.2]: observa memoria final e equilibrio da pilha sem depender de WRITE.
  def observa(corpo,valor):
   a,_=compile_src('int a; int b; int c; begin '+corpo+' end')
-  a=a.replace('_start:', '_start:\nmov r12,rsp').replace('mov rax, 60','cmp rsp,r12\njne erro\nmov eax,1\nmov edi,1\nlea rsi,[rel __var_a]\nmov edx,8\nsyscall\nmov rax, 60')
+  a=a.replace('\n_start:', '\n_start:\nmov r12,rsp').replace('mov rax, 60','cmp rsp,r12\njne erro\nmov eax,1\nmov edi,1\nlea rsi,[rel __var_a]\nmov edx,8\nsyscall\nmov rax, 60')
   P('obs.asm').write_text(a+'\nsection .text\nerro: ud2\n')
   assemble('obs.asm',True)
   assert struct.unpack('<q',run('./p'))==(valor,)
@@ -184,3 +184,24 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  a,_=compile_src(assinatura+'; begin f(1,2,3,4,5,6,7,8); end '+assinatura+' begin end')
  assemble(link=True); run('./p')
  compile_src('int f(); begin end')
+
+ # NOVA ALTERACAO [A06] [R.1]: entrada redirecionada, saida exata, erros e ABI de procedimentos.
+ def entrada_saida(src,entrada,esperado,rc=0):
+  compile_src(src); assemble()
+  run('gcc','-Wall','-Wextra','-Wl,-z,noexecstack','-no-pie','p.o',str(raiz/'runtime/io.c'),'-o','p')
+  r=sp.run(['./p'],input=entrada.encode(),capture_output=True,timeout=4)
+  assert (r.returncode,r.stdout)==(rc,esperado.encode()),r
+  assert bool(r.stderr)==bool(rc)
+  registro.write(json.dumps(dict(entrada=entrada,stdout=r.stdout.hex(),esperado=esperado,rc=r.returncode,stderr=r.stderr.decode()))+'\n')
+ for v in ['0','-5','42','-9223372036854775808','9223372036854775807']:
+  entrada_saida('int a; begin read a; write a; end',v,v)
+ for v in ['','abc','9223372036854775808','1abc']:
+  entrada_saida('int a; begin read a; write a; end',v,'',1)
+ for tipo,v in [('float','-2.25'),('float','1.5'),('char','K'),('string','a'*511)]:
+  entrada_saida(f'{tipo} a; {tipo} b; begin read a; b=a; write b; end',v,v)
+ entrada_saida('string s; begin read s; end','a'*512,'',1)
+ entrada_saida('float f; char c; string s; begin f=3.14; c=\'B\'; s="abc"; write f; write c; write s; write "!"; end','','3.14Babc!')
+ entrada_saida('int a; int f(); begin read a; f(); end int f() begin while (a>0) begin write a; a=a-1; end end','3','321')
+ entrada_saida('int a; char c; begin read a; read c; if (a==4) begin write c; end end','4 K','K')
+ for fonte in ['string a; begin a=string; end','char a; begin a=char; end','begin write string; end','"x" v; begin end']:
+  compile_src(fonte,1)

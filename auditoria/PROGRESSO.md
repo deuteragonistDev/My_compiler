@@ -19,3 +19,5 @@ Etapa 4 — testes diretos de API cobrem 4096 variáveis, 64 strings, 64 funçõ
 Etapa 5 — protótipos não utilizados permitidos. Chamadas verificam tipo por posição; implementações exigem nomes e tipos do protótipo, pois os parâmetros são globais. Colisões, definições duplicadas e chamadas sem corpo são erros. GCC sem avisos em -O1.
 
 Etapa 6 — VAR_ASM separa dados nomeados pelo usuário de labels internos e registradores. Constantes usam __str. O léxico só aceita letra inicial e alfanuméricos. A colisão histórica passou a ser teste positivo com execução e repetibilidade.
+
+Etapa 7 — INT int64, FLOAT binary64, CHAR um byte e STRING 511 bytes + NUL. Literais respeitam o limite léxico de 32 bytes do token. READ consome uma palavra por leitura, WRITE imprime sem separador e descarrega stdout. Com E/S: nasm -f elf64 fonte.asm -o fonte.o e gcc -no-pie -Wl,-z,noexecstack fonte.o runtime/io.c -o programa. Sem E/S continua possível ligar com ld. Expressões aritméticas são inteiras conforme synt.h. Não há operadores reais no checklist.

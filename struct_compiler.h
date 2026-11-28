@@ -36,6 +36,9 @@
 #define COMMA ','
 
 // KeyWords
+// NOVA ALTERACAO [A01] [R.1]: literais distintos das palavras de tipo.
+#define LIT_STRING 280
+#define LIT_CHAR 281
 #define ID 256
 #define IF 257    // implementar // ok
 #define ELSE 258  // implementar // ok

@@ -10,6 +10,8 @@
 
 // Inclusao do cabecalho
 #include "gen.h"
+// NOVA ALTERACAO [A01]: representa os bits de um double em um imediato NASM.
+#include <inttypes.h>
 
 // Inclusao explicita de variaveis globais de outro contexto (symbols.h)
 extern type_symbol_table_variables global_symbol_table_variables;
@@ -27,6 +29,28 @@ void gen_assign(char *name)
 }
 
 // NOVA ALTERACAO [A05] [R.1]: carrega o operando.
+void gen_copia(char *destino, char *origem, int tipo, int tag)
+{
+    // NOVA ALTERACAO [A01] [R.1]: string terminada em zero, char de um byte ou binary64.
+    if (tipo == STRING) {
+        fprintf(output_file, "lea rdi,[rel " VAR_ASM "%s]\nlea rsi,[rel %s%s]\n",
+                destino, tag == ID ? VAR_ASM : "", origem);
+        fprintf(output_file, "mov rcx,-1\nxor eax,eax\nmov rdx,rdi\nmov rdi,rsi\nrepne scasb\nnot rcx\nmov rdi,rdx\nrep movsb\n");
+    } else {
+        if (tag == ID)
+            fprintf(output_file, "mov %s,[rel " VAR_ASM "%s]\n", tipo == CHAR ? "al" : "rax", origem);
+        else if (tipo == CHAR)
+            fprintf(output_file, "mov al,%u\n", (unsigned)(unsigned char)origem[1]);
+        else {
+            double valor = strtod(origem, NULL);
+            uint64_t bits;
+            memcpy(&bits, &valor, sizeof bits);
+            fprintf(output_file, "mov rax,0x%" PRIx64 "\n", bits);
+        }
+        fprintf(output_file, "mov [rel " VAR_ASM "%s],%s\n", destino, tipo == CHAR ? "al" : "rax");
+    }
+}
+
 void gen_id(char *name)
 {
     fprintf(output_file, "mov rax, [rel " VAR_ASM "%s]\npush rax\n", name);
@@ -110,6 +134,9 @@ void gen_preambule(void)
     fprintf(output_file, ";Procedimento para geracao do executavel apos compilacao (em Linux):\n");
     fprintf(output_file, ";(1) compilacao do Assembly com nasm: $ nasm -f elf64 <nome_do_arquivo>\n");
     fprintf(output_file, ";(2) likedicao: $ ld -m elf_x86_64 <nome_arquivo_objeto>\n\n");
+    // NOVA ALTERACAO [A06]: o CRT fornece _start forte quando a ligacao usa GCC.
+    fprintf(output_file, ";Com E/S: gcc -no-pie programa.o runtime/io.c -o programa\n");
+    fprintf(output_file, "extern compilador_ler, compilador_escrever\n");
     fprintf(output_file, "extern printf\n");
     fprintf(output_file, "extern scanf\n");
 }
@@ -152,13 +179,14 @@ void gen_data_section(void)
             fprintf(output_file, "dq 0\n");
             break;
         case STRING:
-            fprintf(output_file, "db \"                \" \n");
+            // NOVA ALTERACAO [A06] [R.1]: capacidade inclui o terminador nulo.
+            fprintf(output_file, "times %d db 0\n", MAX_STRINGSZ);
             break;
         case FLOAT:
-            fprintf(output_file, "dd \"%%lf\", 16\n");
+            fprintf(output_file, "dq 0\n");
             break;
         case CHAR:
-            fprintf(output_file, "dd \"%%c\", 1\n");
+            fprintf(output_file, "db 0\n");
             break;
         default:
             fprintf(output_file, "[ERRO] Tipo desconhecido.\n");
@@ -170,9 +198,13 @@ void gen_data_section(void)
     n = symbol_table_string.n_strings;
     for (i = 0; i < n; i++)
     {
-        fprintf(output_file, "%s: db %s\n",
-                symbol_table_string.string[i].name,
-                symbol_table_string.string[i].value);
+        // NOVA ALTERACAO [A06]: emite bytes numericos inclusive para aspas e quebras de linha.
+        const char *literal = symbol_table_string.string[i].value;
+        size_t tamanho = strlen(literal);
+        fprintf(output_file, "%s: db ", symbol_table_string.string[i].name);
+        for (size_t j = 1; j + 1 < tamanho; j++)
+            fprintf(output_file, "%u,", (unsigned)(unsigned char)literal[j]);
+        fprintf(output_file, "0\n");
     }
 }
 
@@ -183,7 +215,7 @@ void gen_data_section(void)
 void gen_preambule_code(void)
 {
     fprintf(output_file, "\n\tsection .text\n");
-    fprintf(output_file, "\tglobal main,_start\n");
+    fprintf(output_file, "\tglobal main\n\tglobal _start:weak\n");
     fprintf(output_file, "main:\n");
     fprintf(output_file, "_start:\n");
 }
@@ -340,6 +372,13 @@ void gen_jr_ra(void){
 }
 
 
+// NOVA ALTERACAO [A06] [R.1]: System V AMD64, ponteiro e tipo em RDI e ESI.
+static void gen_io(char *nome, int tipo, const char *rotina)
+{
+    fprintf(output_file, "lea rdi,[rel %s%s]\nmov esi,%d\n", nome[0]=='_' ? "" : VAR_ASM, nome, tipo);
+    fprintf(output_file, "push rbp\nmov rbp,rsp\nand rsp,-16\ncall %s\nmov rsp,rbp\npop rbp\n", rotina);
+}
+
 /**
  * @brief Gera codigo para o comando READ
  *
@@ -354,43 +393,9 @@ void gen_read(char *lexeme_of_id, int type)
     fprintf(output_file, "mov rax, 0\n");
     fprintf(output_file, "call scanf\n");
     */
-    switch (type)
-    {
-    case INT:
-        fprintf(output_file, "\n;le valor inteiro\n");
-        fprintf(output_file, "mov edx,4\n");
-        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,3\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case FLOAT:
-        fprintf(output_file, "\n;le valor float\n");
-        fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,3\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case CHAR:
-        fprintf(output_file, "\n;le valor char\n");
-        fprintf(output_file, "mov edx,1\n");
-        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,3\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case STRING:
-        fprintf(output_file, "\n;le valor string\n");
-        fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,3\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    }
+    // NOVA ALTERACAO [A06] [R.1]: alinha a pilha mesmo em procedimentos aninhados.
+    gen_io(lexeme_of_id, type, "compilador_ler");
 }
-
 /**
  * @brief Gera codigo para o comando WRITE
  *
@@ -405,39 +410,6 @@ void gen_write(char *lexeme_of_id, int type)
     fprintf(output_file, "mov rax, 0\n");
     fprintf(output_file, "call printf\n");
     */
-    switch (type)
-    {
-    case INT:
-        fprintf(output_file, "\n;escreve valor inteiro\n");
-        fprintf(output_file, "mov edx,4\n");
-        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,4\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case FLOAT:
-        fprintf(output_file, "\n;escreve valor float\n");
-        fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,4\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case CHAR:
-        fprintf(output_file, "\n;escreve valor char\n");
-        fprintf(output_file, "mov edx,1\n");
-        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,4\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    case STRING:
-        fprintf(output_file, "\n;escreve valor string\n");
-        fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
-        fprintf(output_file, "mov ebx,1\n");
-        fprintf(output_file, "mov eax,4\n");
-        fprintf(output_file, "int 0x80\n");
-        break;
-    }
+    // NOVA ALTERACAO [A06] [R.1]: a rotina de execucao formata o valor real.
+    gen_io(lexeme_of_id, type, "compilador_escrever");
 }

@@ -393,13 +393,13 @@ int statement(void)
         // @zago-jp interrompe a regra se o reconhecimento falhar.
         if (!match(WRITE))
             return false;
-        if (lookahead->tag == STRING)
+        if (lookahead->tag == LIT_STRING)
         {
             strcpy(string_value, lookahead->lexema);
             // TODO: verificar se o valor da constante ja foi incluida na tabela de simbolos
             gen_string = sym_string_declare(string_value);
             // @zago-jp interrompe a regra se o reconhecimento falhar.
-            if (!match(STRING))
+            if (!match(LIT_STRING))
                 return false;
             // @zago-jp propaga falha da tabela ou do terminador antes da escrita.
             if (gen_string == NULL || !match(SEMICOLON))
@@ -534,56 +534,38 @@ int statement(void)
                 //     atribui o valor para a variavel na TS
                 // @zago-jp interrompe a regra se o reconhecimento falhar.
                 // Se nao, gera erro e retorna falso
-                else if (lookahead->tag == NUM_FLOAT)
-                {
-                    //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-                    if (type == FLOAT)
-                    {
-                        //     atribui o valor para a variavel na TS
-                        search_symbol->value = lookahead->lexema;
-                        // @zago-jp interrompe a regra se o reconhecimento falhar.
-                        if (!match(NUM_FLOAT))
-                            return false;
-                        ok2 = match(SEMICOLON);
-                    }
-                    else
-                    {
-                        // Se nao, gera erro e retorna falso
-                        printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
+                // NOVA ALTERACAO [A01] [R.1]: valores tipados residem na memoria do programa.
+                int tag = lookahead->tag;
+                char origem[MAX_CHAR];
+                strcpy(origem, lookahead->lexema);
+                if (tag == ID) {
+                    type_symbol_table_entry *v = sym_find(origem, &global_symbol_table_variables);
+                    if (!v || v->type != type) {
+                        printf("[ERRO] Tipo de variavel incompativel.\n");
                         return false;
                     }
-                    return ok2;
-                }
-                else if (lookahead->tag == STRING || lookahead->tag == CHAR)
-                {
-                    if (lookahead->tag == type)
-                    {
-                        //     atribui o valor para a variavel na TS
-                        strcpy(string_value, lookahead->lexema);
-                        gen_string = sym_string_declare(string_value);
-                        // @zago-jp verifica a insercao antes de acessar o valor.
-                        if (gen_string == NULL)
-                            return false;
-                        search_symbol->value = gen_string->value;
-                        // @zago-jp interrompe a regra se o reconhecimento falhar.
-                        if (!match(type))
-                            return false;
-                        ok2 = match(SEMICOLON);
-                        // se tudo deu certo, retorna verdadeiro
-                    }
-                    else
-                    {
-                        // Se nao, gera erro e retorna falso
-                        printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
-                        return false;
-                    }
-                    return ok2;
-                }
-                else
-                {
-                    printf("[ERRO] TIPO DE VARIAVEL NÃO RECONHECIDA PELO COMPILADOR\n");
+                } else if (!((type == CHAR && tag == LIT_CHAR) || (type == STRING && tag == LIT_STRING)
+                             || (type == FLOAT && tag == NUM_FLOAT && isdigit((unsigned char)origem[0])))) {
+                    printf("[ERRO] Literal incompativel com o destino.\n");
                     return false;
                 }
+                if (!match(tag) || !match(SEMICOLON)) return false;
+                if (tag == LIT_STRING) {
+                    gen_string = sym_string_declare(origem);
+                    if (!gen_string) return false;
+                    gen_copia(id_name, gen_string->name, type, tag);
+                } else gen_copia(id_name, origem, type, tag);
+                return true;
+                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
+                //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
+                //     atribui o valor para a variavel na TS
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                // Se nao, gera erro e retorna falso
+                //     atribui o valor para a variavel na TS
+                // @zago-jp verifica a insercao antes de acessar o valor.
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                // se tudo deu certo, retorna verdadeiro
+                // Se nao, gera erro e retorna falso
             }
             else
             {
@@ -614,7 +596,9 @@ int statement(void)
                         tipo = search_symbol ? search_symbol->type : ERROR;
                     } else if (tag == NUM_INT) tipo = INT;
                     else if (tag == NUM_FLOAT) tipo = FLOAT;
-                    else if (tag != CHAR && tag != STRING) {
+                    else if (tag == LIT_CHAR) tipo = CHAR;
+                    else if (tag == LIT_STRING) tipo = STRING;
+                    else {
                         printf("[ERRO] Esperado argumento ou ')' na chamada.\n");
                         return false;
                     }

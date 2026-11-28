@@ -381,7 +381,8 @@ type_token *getToken()
 		buffer[pos_buffer++] = DOUBLE_QUOTES;
 		buffer[pos_buffer] = '\0'; // insere \0 no final da string(finaliza lexema)
 
-		token->tag = STRING;
+		// NOVA ALTERACAO [A01] [R.1]: marca apenas o literal delimitado.
+		token->tag = LIT_STRING;
 		strcpy(token->lexema, buffer);
 		token->value = 0;
 	}
@@ -412,7 +413,8 @@ type_token *getToken()
 
 		buffer[pos_buffer++] = ch;
 		buffer[pos_buffer] = '\0'; // insere \0 no final da string
-		token->tag = CHAR;
+		// NOVA ALTERACAO [A01] [R.1]: distingue o caractere da palavra char.
+		token->tag = LIT_CHAR;
 		strcpy(token->lexema, buffer);
 		token->value = 0;
 	}
