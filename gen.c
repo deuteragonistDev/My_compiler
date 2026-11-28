@@ -235,55 +235,76 @@ void gen_incond_jump(char *label)
  *
  * @param oper
  */
+/**
+ * @brief Funcao que gera codigo a partir do processamento da expressao logica
+ *
+ * @param oper
+ */
 void gen_bool(int oper)
 {
-    static int bool_label;
-    char bool_label_name[MAX_CHAR];
+    // zago-jp: inicializa o vetor utilizado
+    // para armazenar o nome do label booleano.
+    char bool_label_name[MAX_CHAR] = {0};
+
     fprintf(output_file, ";Aplica operador booleano/exp.logica\n");
     fprintf(output_file, "pop rbx\n");
     fprintf(output_file, "pop rax\n");
+
     gen_bool_label_name(bool_label_name);
+
     fprintf(output_file, "mov rcx,1\n");
-    fprintf(output_file, "cmp eax,ebx");
+
+    // zago-jp: adiciona a quebra de linha para
+    // impedir a concatenacao das instrucoes Assembly.
+    fprintf(output_file, "cmp eax,ebx\n");
+
     switch (oper)
     {
     case EQUAL:
         fprintf(output_file, "je %s\n", bool_label_name);
         break;
+
     case NE:
         fprintf(output_file, "jne %s\n", bool_label_name);
         break;
+
     case LT:
         fprintf(output_file, "jl %s\n", bool_label_name);
         break;
+
     case GT:
         fprintf(output_file, "jg %s\n", bool_label_name);
         break;
+
     case LE:
         fprintf(output_file, "jle %s\n", bool_label_name);
         break;
+
     case GE:
         fprintf(output_file, "jge %s\n", bool_label_name);
         break;
+
     default:
         printf("[ERRO] operador booleano nao suportado.\n");
         break;
     }
+
     fprintf(output_file, "mov rcx,0\n");
+
     gen_label(bool_label_name); // Imprime no codigo o label
+
     fprintf(output_file, "mov rax, rcx\n");
     fprintf(output_file, "push rax\n");
 }
 
 void gen_bool_label_name(char *name)
 {
-    char str_name[MAX_CHAR];
-    char conv_value[16];
     static int nbool_labels = 0;
-    sprintf(conv_value, "%d", nbool_labels);
-    strcpy(str_name, name);
-    strcat(str_name, conv_value);
-    strcpy(name, str_name);
+
+    // zago-jp: gera um label booleano unico,
+    // respeitando a capacidade do vetor de destino.
+    snprintf(name, MAX_CHAR, "bool_label%d", nbool_labels);
+
     nbool_labels++;
 }
 
