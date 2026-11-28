@@ -22,6 +22,9 @@
 void gen_id(char *name);
 // NOVA ALTERACAO [A01] [2.2, R.1]: guarda o resultado da expressao.
 void gen_assign(char *name);
+// NOVA ALTERACAO [ARGUMENTOS] [2.2, 2.5]: captura argumentos antes de atualizar os formais globais.
+void gen_argumento(char *origem, int tipo, int tag);
+void gen_parametro(char *nome, int tipo);
 // NOVA ALTERACAO [A01] [R.1]: copia uma variavel ou literal do mesmo tipo.
 void gen_copia(char *destino, char *origem, int tipo, int tag);
 void genAdd();

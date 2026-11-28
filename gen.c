@@ -29,13 +29,19 @@ void gen_assign(char *name)
 }
 
 // NOVA ALTERACAO [A05] [R.1]: carrega o operando.
+// NOVA ALTERACAO [ARGUMENTOS] [2.5]: copia a string ate NUL entre RSI e RDI.
+static void copia_string(void)
+{
+    fprintf(output_file, "mov rcx,-1\nxor eax,eax\nmov rdx,rdi\nmov rdi,rsi\nrepne scasb\nnot rcx\nmov rdi,rdx\nrep movsb\n");
+}
+
 void gen_copia(char *destino, char *origem, int tipo, int tag)
 {
     // NOVA ALTERACAO [A01] [R.1]: string terminada em zero, char de um byte ou binary64.
     if (tipo == STRING) {
         fprintf(output_file, "lea rdi,[rel " VAR_ASM "%s]\nlea rsi,[rel %s%s]\n",
                 destino, tag == ID ? VAR_ASM : "", origem);
-        fprintf(output_file, "mov rcx,-1\nxor eax,eax\nmov rdx,rdi\nmov rdi,rsi\nrepne scasb\nnot rcx\nmov rdi,rdx\nrep movsb\n");
+        copia_string();
     } else {
         if (tag == ID)
             fprintf(output_file, "mov %s,[rel " VAR_ASM "%s]\n", tipo == CHAR ? "al" : "rax", origem);
@@ -54,6 +60,38 @@ void gen_copia(char *destino, char *origem, int tipo, int tag)
 void gen_id(char *name)
 {
     fprintf(output_file, "mov rax, [rel " VAR_ASM "%s]\npush rax\n", name);
+}
+
+// NOVA ALTERACAO [ARGUMENTOS] [2.5]: guarda uma fotografia de cada argumento.
+void gen_argumento(char *origem, int tipo, int tag)
+{
+    if (tipo == STRING) {
+        fprintf(output_file, "sub rsp,%d\nmov rdi,rsp\nlea rsi,[rel %s%s]\n",
+                MAX_STRINGSZ, tag == ID ? VAR_ASM : "", origem);
+        copia_string();
+    } else {
+        if (tag == ID && tipo == CHAR)
+            fprintf(output_file, "movzx eax,byte [rel " VAR_ASM "%s]\n", origem);
+        else if (tag == ID)
+            fprintf(output_file, "mov rax,[rel " VAR_ASM "%s]\n", origem);
+        else if (tipo == CHAR)
+            fprintf(output_file, "mov eax,%u\n", (unsigned)(unsigned char)origem[1]);
+        else
+            fprintf(output_file, "mov rax,__float64__(%s)\n", origem);
+        fprintf(output_file, "push rax\n");
+    }
+}
+
+void gen_parametro(char *nome, int tipo)
+{
+    // NOVA ALTERACAO [ARGUMENTOS] [2.5]: desempilha na ordem inversa antes de call.
+    if (tipo == STRING) {
+        fprintf(output_file, "mov rsi,rsp\nlea rdi,[rel " VAR_ASM "%s]\n", nome);
+        copia_string();
+        fprintf(output_file, "add rsp,%d\n", MAX_STRINGSZ);
+    } else {
+        fprintf(output_file, "pop rax\nmov [rel " VAR_ASM "%s],%s\n", nome, tipo == CHAR ? "al" : "rax");
+    }
 }
 
 /**

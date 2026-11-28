@@ -596,6 +596,7 @@ int statement(void)
                         tipo = search_symbol ? search_symbol->type : ERROR;
                     } else if (tag == NUM_INT) tipo = INT;
                     else if (tag == NUM_FLOAT) tipo = FLOAT;
+                    else if (tag == OPEN_PAR) tipo = INT;
                     else if (tag == LIT_CHAR) tipo = CHAR;
                     else if (tag == LIT_STRING) tipo = STRING;
                     else {
@@ -606,8 +607,25 @@ int statement(void)
                         printf("[ERRO] TIPO DE ARGUMENTO INVALIDO ou argumento excedente.\n");
                         return false;
                     }
+                    // NOVA ALTERACAO [ARGUMENTOS] [2.2, 2.5]: avalia antes de escrever nos formais.
+                    if (tipo == INT) {
+                        if (!E()) return false;
+                    } else {
+                        char origem[MAX_CHAR];
+                        strcpy(origem, lookahead->lexema);
+                        if (tag == NUM_FLOAT && !isdigit((unsigned char)origem[0])) {
+                            printf("[ERRO] Literal real invalido.\n");
+                            return false;
+                        }
+                        if (tag == LIT_STRING) {
+                            gen_string = sym_string_declare(origem);
+                            if (!gen_string) return false;
+                            strcpy(origem, gen_string->name);
+                        }
+                        if (!match(tag)) return false;
+                        gen_argumento(origem, tipo, tag);
+                    }
                     quantidade++;
-                    if (!match(tag)) return false;
                     if (lookahead->tag != CLOSE_PAR) {
                         if (!match(COMMA)) return false;
                         if (lookahead->tag == CLOSE_PAR) {
@@ -621,6 +639,9 @@ int statement(void)
                     return false;
                 }
                 if (!match(CLOSE_PAR) || !match(SEMICOLON)) return false;
+                // NOVA ALTERACAO [ARGUMENTOS] [2.5]: preserva valores inclusive em chamadas f(y,x).
+                for (int i = quantidade - 1; i >= 0; i--)
+                    gen_parametro(function->params[i].name, function->params[i].type);
                 function->called = true;
                 // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
                 // @zago-jp rejeita tokens inesperados antes de indexar o argumentp
@@ -765,7 +786,7 @@ int ER()
         //     return true;
         // OU PODEMOS FAZER EM UM UNICO ELSE IF.
     }
-    else if (lookahead->tag == SEMICOLON || lookahead->tag == ')' || lookahead->tag == '*' || lookahead->tag == '/' || lookahead->tag == ENDTOKEN)
+    else if (lookahead->tag == COMMA || lookahead->tag == SEMICOLON || lookahead->tag == ')' || lookahead->tag == '*' || lookahead->tag == '/' || lookahead->tag == ENDTOKEN)
     {
         return true;
     }
@@ -808,7 +829,7 @@ int TR()
         return TR();
     }
     // NOVA ALTERACAO [A01] [2.2]: o chamador consome o delimitador da expressao.
-    else if (lookahead->tag == ')' || lookahead->tag == SEMICOLON)
+    else if (lookahead->tag == ')' || lookahead->tag == SEMICOLON || lookahead->tag == COMMA)
     {
         return true;
     }

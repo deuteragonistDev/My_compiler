@@ -205,3 +205,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  entrada_saida('int a; char c; begin read a; read c; if (a==4) begin write c; end end','4 K','K')
  for fonte in ['string a; begin a=string; end','char a; begin a=char; end','begin write string; end','"x" v; begin end']:
   compile_src(fonte,1)
+
+ entrada_saida('int f(int x,int y); begin x=2; y=4; f(y,x+1); end int f(int x,int y) begin write x; write y; end','','43')
+ entrada_saida('int f(string x,string y); begin x="um"; y="dois"; f(y,x); end int f(string x,string y) begin write x; write y; end','','doisum')
+ entrada_saida('int f(float x,char c,string s); int g(char z); begin f(1.5,\'A\',"oi"); end int g(char z) begin write z; end int f(float x,char c,string s) begin write x; g(c); write s; end','','1.5Aoi')
