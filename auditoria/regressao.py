@@ -10,9 +10,10 @@ os.chdir(pasta)
 print('Evidencias:', pasta, flush=True)
 registro = open('execucoes.jsonl','w',encoding='utf8')
 os.environ.update(ASAN_OPTIONS='detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
+modo = "preparo"
 def run(*args,rc=0):
  r=sp.run(args,capture_output=True,timeout=4)
- registro.write(json.dumps(dict(comando=args,esperado=rc,retorno=r.returncode,stdout=r.stdout.hex(),stderr=r.stderr.decode(),timeout=4,asm=P('p.cc.asm').exists()))+'\n')
+ registro.write(json.dumps(dict(modo=modo,fonte=P("p.cc").read_text() if P("p.cc").exists() else None,comando=args,esperado=rc,retorno=r.returncode,stdout=r.stdout.hex(),stderr=r.stderr.decode(),timeout=4,asm=P('p.cc.asm').exists()))+'\n')
  registro.flush()
  assert r.returncode==rc and not r.stderr,(args,r)
  return r.stdout
@@ -90,6 +91,7 @@ int main(int argc, char **argv){
 ''')
 run('make','-B')
 for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-sanitize-recover=all','-no-pie'])]:
+ modo=mode
  flags=['gcc','-g','-O1','-Wall','-Wextra',*extra]
  run(*flags,'lex.c','synt.c','symbols.c','gen.c','-o','compiler')
  run(*flags,'driver.c','symbols.c','gen.c','-o','driver')
@@ -192,7 +194,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
   r=sp.run(['./p'],input=entrada.encode(),capture_output=True,timeout=4)
   assert (r.returncode,r.stdout)==(rc,esperado.encode()),r
   assert bool(r.stderr)==bool(rc)
-  registro.write(json.dumps(dict(entrada=entrada,stdout=r.stdout.hex(),esperado=esperado,rc=r.returncode,stderr=r.stderr.decode()))+'\n')
+  registro.write(json.dumps(dict(modo=modo,fonte=src,entrada=entrada,stdout=r.stdout.hex(),esperado=esperado,rc=r.returncode,stderr=r.stderr.decode()))+'\n')
  for v in ['0','-5','42','-9223372036854775808','9223372036854775807']:
   entrada_saida('int a; begin read a; write a; end',v,v)
  for v in ['','abc','9223372036854775808','1abc']:
@@ -216,3 +218,12 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  P('sem.cc').write_text('begin end')
  P('sem.cc.asm').mkdir(exist_ok=True)
  assert b'Assembly' in run('./compiler','sem.cc',rc=1)
+
+ # NOVA ALTERACAO [R.1]: exemplos originais, sem edicao, e caminhos adicionais da gramatica.
+ entrada_saida((raiz/'code.cc').read_text(),'','')
+ entrada_saida((raiz/'sorte1.cc').read_text(),'2','Outro30ComputacaoA15')
+ for fonte in ['int f(int x','int f(int x); int a; begin f(a',
+               'int f(int x); begin f(1) end','int f(); begin end int f()',
+               assinatura+'; begin f(1,2,3,4,5,6,7,8,9); end',
+               'int f(); int f; begin end','int f; int f(); begin end']:
+  compile_src(fonte,1)

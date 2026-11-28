@@ -25,3 +25,5 @@ Etapa 7 — INT int64, FLOAT binary64, CHAR um byte e STRING 511 bytes + NUL. Li
 Etapa 8 — o checklist não pontua transporte de valores separadamente, mas sorte1.cc usa msg e nota no corpo de exibir. Para essa semântica, os argumentos são avaliados antes da escrita dos parâmetros globais. Strings são copiadas, inclusive em permutações. O escopo global não fornece ativações locais recursivas.
 
 Etapa 9 — getToken transfere propriedade ao parser. match libera o consumido; main libera o último e fecha a entrada mesmo quando fopen da saída falha. Tabelas estáticas copiam nomes; value é emprestado na API e NULL no parser. Toda a regressão executada com detect_leaks=1.
+
+Etapa 10 — 173 cenários distintos, 402 execuções de caso, 250 montagens e 188 execuções ELF na matriz consolidada. Exemplos originais conferidos byte a byte na saída; checklist e hipóteses em RELATORIO_AUDITORIA.md. Histórico de hashes e limitações no relatório. Para reproduzir, execute regressao.py e validar_checklist.py dentro do contêiner recém-preparado.
