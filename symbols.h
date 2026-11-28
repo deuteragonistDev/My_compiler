@@ -67,6 +67,8 @@ struct st_symbol_func_entry
   char label[MAX_CHAR]; // 12.11.2026 -> incluir para o codigo gerado 
   type_symbol_table_entry params[MAX_PARAMS];
   int n_params;
+  // NOVA ALTERACAO [A08] [3.2]: permite resolver chamadas ao final do programa.
+  int called, implemented;
 };
 typedef struct st_symbol_func_entry type_symbol_table_func_entry;
 

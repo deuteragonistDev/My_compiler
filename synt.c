@@ -108,120 +108,66 @@ int program(void)
             return false;
     }
 
+    // NOVA ALTERACAO [A08] [2.6, 3.5]: rejeita destinos usados e nao definidos.
+    extern type_symbol_table_func symbol_table_func;
+    for (int i = 0; i < symbol_table_func.n_funcs; i++) {
+        type_symbol_table_func_entry *f = &symbol_table_func.funcs[i];
+        if (f->called && !f->implemented) {
+            printf("[ERRO] Funcao chamada sem implementacao: %s\n", f->name);
+            return false;
+        }
+    }
     gen_data_section(); // Chamada do gerador de codigo para declaracao de
                         // variaveis
 
     return true;
 }
 
-int func_code(void){
-    int func_type, n_param = 0, type_param;
-    char func_name[MAX_CHAR];
-    type_symbol_table_func_entry *search_func_symbol;
-
-    func_type = lookahead->tag;
-    if (func_type == INT || func_type == FLOAT || func_type == CHAR || func_type == STRING){
-        // @zago-jp interrompe a regra se o reconhecimento falhar.
-        if (!match(func_type))
-            return false;
-        if(lookahead->tag == ID){
-            strcpy(func_name, lookahead->lexema); 
-            search_func_symbol = sym_func_find(func_name);
-            if (search_func_symbol != NULL){
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                if (!match(ID))
-                    return false;
-                if(lookahead->tag == OPEN_PAR){
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!match(OPEN_PAR))
-                        return false;
-                    while(lookahead->tag != CLOSE_PAR){
-                        type_param = lookahead->tag;
-                        if (type_param != INT && type_param != FLOAT && type_param != CHAR && type_param != STRING){
-                                printf("[ERRO] TIPO DE VARIAVEL NA TS DECLARADA DESCONHECIDA.\n");
-                                return false;
-                        }else{
-
-                            // @zago-jp interrompe a regra se o reconhecimento falhar.
-                            if (!match(type_param))
-                                return false;
-                            if(lookahead->tag == ID){
-                                type_symbol_table_entry *search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
-                                if (search_symbol != NULL){
-                                    if(search_symbol->type == type_param){
-                                        // @zago-jp interrompe a regra se o reconhecimento falhar.
-                                        if (!match(ID))
-                                            return false;
-                                        if(lookahead->tag == COMMA){
-                                            // @zago-jp interrompe a regra se o reconhecimento falhar.
-                                            if (!match(COMMA))
-                                                return false;
-                                        }else if (lookahead->tag != CLOSE_PAR){     
-                                            printf("[ERRO] lexema processado: '%s', tag processada '%d'\n", lookahead->lexema, lookahead->tag);
-                                            return false;   
-                                        }
-                                    }else{
-                                        printf("[ERRO] Tipo de parametro não coincide com o prototipo.");
-                                        return false;
-                                    }
-                                }else{
-                                    printf("[ERRO] Variavel '%s' do parametro da funçao '%s' não existe! Não esqueça de declara-la!\n",lookahead->lexema, func_name);
-                                    return false;
-                                }
-                            }else{
-                                printf("[ERRO] Esperado um ID para o tipo de parametro '%d' na funçao '%s' ",type_param, func_name);
-                                return false;
-                            }
-                        }
-                        n_param++;
-                        if(n_param > search_func_symbol->n_params){
-                            printf("[ERRO] Quantidade de parametros não coincide. Esperado '%d', processado'%d'\n",search_func_symbol->n_params, n_param);
-                            return false;
-                        }    
-                    }
-                    if(n_param != search_func_symbol->n_params){
-                        printf("[ERRO] Quantidade de parametros não coincide. Esperado '%d', processado'%d'\n",search_func_symbol->n_params, n_param);
-                        return false;
-                    }
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!match(CLOSE_PAR))
-                        return false;
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!match(BEGIN))
-                        return false;
-                    gen_label(search_func_symbol->label);
-                    //ALGO QUE REPRESENTE O CODIGO ACHO QUE STATEMENTS
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!statements())
-                        return false;
-
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!match(END))
-                        return false;
-
-                    gen_jr_ra();
-                    return true;
-                }else{
-                    printf("[ERRO] Esperado abre chaves \"(\"\n");
-                    return false;
-                }
-            }else{
-                printf("[ERRO] Declaraçâo de funçao nao prototipada\n");
-                return false;
-            }
-
-        }else{
-            printf("[ERRO] Esperado o nome da função");
-            return false;
-        }
-    }else if (lookahead->tag == ENDTOKEN) { 
-        return false; 
-    }else{
-        printf("[ERRO] Tipo da função não existente\n");
+// NOVA ALTERACAO [A02, A08, M01] [3.2, 3.5]: confere cada parametro com a TSF global.
+int func_code(void)
+{
+    int tipo = lookahead->tag;
+    if (tipo != INT && tipo != FLOAT && tipo != STRING && tipo != CHAR) {
+        printf("[ERRO] Tipo da funcao desconhecido.\n");
         return false;
     }
+    if (!match(tipo)) return false;
+    type_symbol_table_func_entry *f = sym_func_find(lookahead->lexema);
+    if (!match(ID)) return false;
+    if (!f || f->implemented || f->type != tipo) {
+        printf("[ERRO] Funcao nao prototipada, duplicada ou com tipo divergente.\n");
+        return false;
+    }
+    if (!match(OPEN_PAR)) return false;
+    for (int i = 0; i < f->n_params; i++) {
+        if (i && !match(COMMA)) return false;
+        if (!match(f->params[i].type)) return false;
+        if (strcmp(lookahead->lexema, f->params[i].name) != 0) {
+            printf("[ERRO] Identificador de parametro divergente.\n");
+            return false;
+        }
+        if (!match(ID)) return false;
+    }
+    if (!match(CLOSE_PAR) || !match(BEGIN)) return false;
+    gen_label(f->label);
+    if (!statements() || !match(END)) return false;
+    gen_jr_ra();
+    f->implemented = true;
+    return true;
 }
 
+// NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+//ALGO QUE REPRESENTE O CODIGO ACHO QUE STATEMENTS
+// @zago-jp interrompe a regra se o reconhecimento falhar.
+// @zago-jp interrompe a regra se o reconhecimento falhar.
 /**
  * @brief Regra de derivacao para declaracoes
  */
@@ -272,7 +218,7 @@ int declaration(void)
         if (lookahead->tag == SEMICOLON)
         {                                                                       // Verifica se eh declaracao de variavel
             search_symbol = sym_find(var_name, &global_symbol_table_variables); // Busca na TS de variaveis
-            if (search_symbol != NULL)
+            if (search_symbol != NULL || sym_func_find(var_name))
             {
                 printf("[ERRO] Variavel '%s' ja declarada.\n", var_name);
                 return false;
@@ -289,7 +235,7 @@ int declaration(void)
         else if (lookahead->tag == OPEN_PAR)
         { // Verifica se eh declaracao de funcao
             search_func_symbol = sym_func_find(var_name);
-            if (search_func_symbol != NULL)
+            if (search_func_symbol != NULL || sym_find(var_name, &global_symbol_table_variables))
             {
                 printf("[ERRO] Funcao '%s' ja declarada.\n", var_name);
                 return false;
@@ -324,13 +270,19 @@ int declaration(void)
                         // @zago-jp interrompe a regra se o reconhecimento falhar.
                         if (!match(ID))
                             return false;
+                        // NOVA ALTERACAO [A03] [1.11]: os parametros ocupam o escopo global.
+                        if (!strcmp(var_name, p_name) || sym_find(p_name, &global_symbol_table_variables) || sym_func_find(p_name)) {
+                            printf("[ERRO] Nome de parametro ja utilizado.\n");
+                            return false;
+                        }
                         parameters[n_params].type = p_type;
                         strcpy(parameters[n_params].name, p_name);
                         // @zago-jp propaga falha de insercao na tabela.
                         if (sym_declare(parameters[n_params].name, parameters[n_params].type, NULL, &global_symbol_table_variables) == NULL) // ADICIONAR PARAMETROS NA TS DE VARIAVEISs *stv)
                             return false;
                         n_params++;
-                        if (lookahead->tag == COMMA)
+                        // NOVA ALTERACAO [M01] [1.9]: exige separador entre parametros.
+                        if (lookahead->tag != CLOSE_PAR)
                         {
                             // @zago-jp interrompe a regra se o reconhecimento falhar.
                             if (!match(COMMA))
@@ -350,10 +302,11 @@ int declaration(void)
                 }
 
                 // @zago-jp propaga falha de insercao na tabela.
+                // NOVA ALTERACAO [M01] [1.9]: registra somente o prototipo completo.
+                if (!match(CLOSE_PAR) || !match(SEMICOLON)) return false;
                 if (sym_func_declare(var_name, var_type, parameters, n_params) == NULL)
                     return false;
-                ok2 = match(CLOSE_PAR) && match(SEMICOLON);
-                return ok2;
+                return true;
             }
         }
         else
@@ -651,109 +604,49 @@ int statement(void)
                 if (!match(OPEN_PAR))
                     return false;
                 // Monta lista de parametros
-                type_token params[MAX_PARAMS];
-                int cont_params;
-                cont_params = 0;
-
-                while (lookahead->tag != CLOSE_PAR)
-                {
-                    // @zago-jp rejeita tokens inesperados antes de indexar o argumentp
-                    if (lookahead->tag != ID && lookahead->tag != NUM_INT && lookahead->tag != NUM_FLOAT &&
-                        lookahead->tag != CHAR && lookahead->tag != STRING)
-                    {
+                // NOVA ALTERACAO [A02, A09, M01] [2.4, 2.5]: valida tipos por posicao.
+                int quantidade = 0;
+                while (lookahead->tag != CLOSE_PAR) {
+                    int tag = lookahead->tag;
+                    int tipo = tag;
+                    if (tag == ID) {
+                        search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
+                        tipo = search_symbol ? search_symbol->type : ERROR;
+                    } else if (tag == NUM_INT) tipo = INT;
+                    else if (tag == NUM_FLOAT) tipo = FLOAT;
+                    else if (tag != CHAR && tag != STRING) {
                         printf("[ERRO] Esperado argumento ou ')' na chamada.\n");
                         return false;
                     }
-                    if (cont_params >= function->n_params)
-                    {
-                        printf("A função espera %d argumentos mas esta recebendo mais do que o esperado.\n ", function->n_params);
+                    if (quantidade >= function->n_params || tipo != function->params[quantidade].type) {
+                        printf("[ERRO] TIPO DE ARGUMENTO INVALIDO ou argumento excedente.\n");
                         return false;
                     }
-                    if (lookahead->tag == ID)
-                    {
-                        type_symbol_table_entry *search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
-                        if (search_symbol != NULL)
-                        {
-                            if (search_symbol->type != INT && search_symbol->type != FLOAT && search_symbol->type != CHAR && search_symbol->type != STRING)
-                            {
-                                printf("[ERRO] TIPO DE VARIAVEL NA TS DECLARADA DESCONHECIDA.\n");
-                                return false;
-                            }
-                            params[cont_params].tag = search_symbol->type;
-                            if (search_symbol->type == CHAR || search_symbol->type == STRING)
-                            {
-                                strcpy(params[cont_params].lexema, lookahead->lexema);
-                            }
-                            else if (search_symbol->type == INT)
-                            {
-                                if (search_symbol->value != NULL && search_symbol->value != 0)
-                                {
-                                    params[cont_params].value = atoi(search_symbol->value);
-                                }
-                                else
-                                    params[cont_params].value = 0;
-                            }
-                            else
-                            {
-                                if (search_symbol->value != NULL && search_symbol->value != 0)
-                                {
-                                    params[cont_params].value = atof(search_symbol->value);
-                                }
-                                else
-                                    params[cont_params].value = 0;
-                            }
-                            cont_params++;
-                        }
-                        else
-                        {
-                            printf("[ERRO] VARIAVEL '%s', Não declarada na TS\n", lookahead->lexema);
+                    quantidade++;
+                    if (!match(tag)) return false;
+                    if (lookahead->tag != CLOSE_PAR) {
+                        if (!match(COMMA)) return false;
+                        if (lookahead->tag == CLOSE_PAR) {
+                            printf("[ERRO] Argumento ausente apos virgula.\n");
                             return false;
                         }
-                    }
-                    else if (lookahead->tag == NUM_INT)
-                    {
-                        params[cont_params].tag = INT; // para facilitar a comparação depois
-                        params[cont_params].value = atoi(lookahead->lexema);
-                        cont_params++;
-                    }
-                    else if (lookahead->tag == NUM_FLOAT)
-                    {
-                        params[cont_params].tag = FLOAT; // para facilitar a comparação depois
-                        params[cont_params].value = atof(lookahead->lexema);
-                        cont_params++;
-                    }
-                    else if (lookahead->tag == CHAR || lookahead->tag == STRING)
-                    {
-                        params[cont_params].tag = lookahead->tag;
-                        // @zago-jp propaga falha de insercao na tabela.
-                        if (sym_string_declare(lookahead->lexema) == NULL) // declara a string na tabela de strings e gera o codigo
-                            return false;
-                        strcpy(params[cont_params].lexema, lookahead->lexema);
-                        cont_params++;
-                    }
-                    // @zago-jp interrompe a regra se o reconhecimento falhar.
-                    if (!match(lookahead->tag))
-                        return false;
-                    if (params[(cont_params - 1)].tag != function->params[(cont_params - 1)].type)
-                    {
-                        printf("[ERRO] TIPO DE ARGUMENTO INVALIDO PARA FUNÇÂO DECLARADA. ESPERADO: %d, PROCESSADO: %d\n", function->params[(cont_params - 1)].type, params[(cont_params - 1)].tag);
-                        return false;
-                    }
-                    if (lookahead->tag == COMMA)
-                    {
-                        // @zago-jp interrompe a regra se o reconhecimento falhar.
-                        if (!match(COMMA))
-                            return false;
                     }
                 }
-                if (cont_params != function->n_params)
-                {
-                    printf("Quantidade de Parametros/argumentos incorreto. Esperado: %d, Processado: %d\n", function->n_params, cont_params);
+                if (quantidade != function->n_params) {
+                    printf("[ERRO] Numero de argumentos incorreto.\n");
                     return false;
                 }
+                if (!match(CLOSE_PAR) || !match(SEMICOLON)) return false;
+                function->called = true;
+                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
+                // @zago-jp rejeita tokens inesperados antes de indexar o argumentp
+                // para facilitar a comparação depois
+                // para facilitar a comparação depois
+                // @zago-jp propaga falha de insercao na tabela.
+                // declara a string na tabela de strings e gera o codigo
                 // @zago-jp interrompe a regra se o reconhecimento falhar.
-                if (!match(CLOSE_PAR) || !match(SEMICOLON))
-                    return false;
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
                 gen_jal_label_name(function->label); // chama a geração de codigo jal para a função chamada
                 return true;
                 // TODO: Verifica se lista de parametros eh compativel com declaracao
@@ -851,11 +744,8 @@ int boolOperator(int *operator)
 /* Elaborada nas primeiras aulas */
 int E()
 {
-    int b1, b2;
-    b1 = T();
-    if (b1)
-        b2 = ER();
-    return b1 && b2;
+    // NOVA ALTERACAO [A04] [2.6]: curto-circuito sem temporarios indefinidos.
+    return T() && ER();
 }
 
 int ER()
@@ -905,11 +795,8 @@ int ER()
 
 int T()
 {
-    int b1, b2;
-    b1 = F();
-    if (b1)
-        b2 = TR();
-    return b1 && b2;
+    // NOVA ALTERACAO [A04] [2.6]: curto-circuito sem temporarios indefinidos.
+    return F() && TR();
 }
 
 int TR()
@@ -965,14 +852,11 @@ int F()
 {
     if (lookahead->tag == '(')
     {
-        int b1, b2;
+        // NOVA ALTERACAO [A04] [2.6]: propaga a falha por curto-circuito.
         // @zago-jpinterrompe a regra se falhar,
         if (!match('('))
             return false;
-        b1 = E();
-        if (b1)
-            b2 = match(')');
-        return b1 && b2;
+        return E() && match(')');
     }
     // NOVA ALTERACAO [A05] [R.1]: fatores aceitam variaveis inteiras e numeros inteiros.
     else if (lookahead->tag == ID)

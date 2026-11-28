@@ -14,7 +14,7 @@ def run(*args,rc=0):
  r=sp.run(args,capture_output=True,timeout=4)
  registro.write(json.dumps(dict(comando=args,esperado=rc,retorno=r.returncode,stdout=r.stdout.hex(),stderr=r.stderr.decode(),timeout=4,asm=P('p.cc.asm').exists()))+'\n')
  registro.flush()
- assert r.returncode==rc and (not r.stderr or (args[0]=="gcc" and all("b2" in linha for linha in r.stderr.decode().splitlines() if "warning:" in linha) and "error:" not in r.stderr.decode())),(args,r)
+ assert r.returncode==rc and not r.stderr,(args,r)
  return r.stdout
 def compile_src(src,rc=0):
  P('p.cc').write_text(src)
@@ -172,3 +172,17 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  run(*flags,'-I.',str(raiz/'auditoria/tabelas.c'),'symbols.c','gen.c','-o','api')
  saida=run('./api')
  assert b'.label: label' in saida and b'primeiro' in saida
+
+ # NOVA ALTERACAO [A02, A03, A08, A09, M01]: exercita assinaturas e separadores.
+ for fonte in ['int f(int x int y); begin end','int f(int x,); begin end','int f(int); begin end',
+               'int f(int x,int x); begin end','int x; int f(int x); begin end','int f(int x); int g(int x); begin end',
+               'int f(); begin f(); end','int f(); begin end int f() begin end int f() begin end',
+               'int f(); begin end float f() begin end','float y; int f(int x); begin end int f(float y) begin end',
+               'int f(int x); begin end int f(int y) begin end','int f(int x); begin f(1,); end',
+               'int f(int x,int y); begin f(1 2); end','int f(int x,int y); begin f(1,,2); end',
+               'int f('+','.join('int x'+str(i) for i in range(9))+'); begin end']:
+  compile_src(fonte,1)
+ assinatura='int f('+','.join('int x'+str(i) for i in range(8))+')'
+ a,_=compile_src(assinatura+'; begin f(1,2,3,4,5,6,7,8); end '+assinatura+' begin end')
+ assemble(link=True); run('./p')
+ compile_src('int f(); begin end')

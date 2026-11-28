@@ -15,3 +15,5 @@ Etapa 2 — atribuições inteiras geram armazenamento em memória. Testes obser
 Etapa 3 — controle de fluxo validado em execução, inclusive o laço de 10.000 iterações, blocos aninhados e ambos os ramos. Somente testes.
 
 Etapa 4 — testes diretos de API cobrem 4096 variáveis, 64 strings, 64 funções, índices, contagens -1/0/8/9, impressão e reinicialização.
+
+Etapa 5 — protótipos não utilizados permitidos. Chamadas verificam tipo por posição; implementações exigem nomes e tipos do protótipo, pois os parâmetros são globais. Colisões, definições duplicadas e chamadas sem corpo são erros. GCC sem avisos em -O1.
