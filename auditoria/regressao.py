@@ -1,0 +1,136 @@
+import os, subprocess as sp, re, hashlib, struct
+from pathlib import Path as P
+# NOVA ALTERACAO [C01-C06, A07]: cada rodada recompila em um diretorio isolado.
+import tempfile, shutil, json
+raiz = P(__file__).resolve().parents[1]
+pasta = P(tempfile.mkdtemp(prefix='regressao-'))
+for arquivo in [*raiz.glob('*.c'), *raiz.glob('*.h'), raiz/'makefile']:
+ shutil.copyfile(arquivo,pasta/arquivo.name)
+os.chdir(pasta)
+print('Evidencias:', pasta, flush=True)
+registro = open('execucoes.jsonl','w',encoding='utf8')
+os.environ.update(ASAN_OPTIONS='detect_leaks=0',UBSAN_OPTIONS='halt_on_error=1')
+def run(*args,rc=0):
+ r=sp.run(args,capture_output=True,timeout=4)
+ registro.write(json.dumps(dict(comando=args,esperado=rc,retorno=r.returncode,stdout=r.stdout.hex(),stderr=r.stderr.decode(),timeout=4,asm=P('p.cc.asm').exists()))+'\n')
+ registro.flush()
+ assert r.returncode==rc and (not r.stderr or (args[0]=="gcc" and all("b2" in linha for linha in r.stderr.decode().splitlines() if "warning:" in linha) and "error:" not in r.stderr.decode())),(args,r)
+ return r.stdout
+def compile_src(src,rc=0):
+ P('p.cc').write_text(src)
+ P('p.cc.asm').write_text('incompleto')
+ o=run('./compiler','p.cc',rc=rc).decode()
+ assert P('p.cc.asm').exists()==(rc==0) and o.count('TABELA DE SIMBOLOS')==(0 if rc else 3),o
+ return (P('p.cc.asm').read_text() if rc==0 else ''),o
+def assemble(src='p.cc.asm',link=False):
+ run('nasm','-f','elf64',src,'-o','p.o')
+ if link: run('ld','-m','elf_x86_64','p.o','-o','p')
+def inspect(a):
+ labels=re.findall(r'^(\w+):',a,re.M)
+ targets=re.findall(r'^(?:j\w+|call) (\w+)$',a,re.M)
+ assert len(set(labels))==len(labels) and set(targets)<=set(labels)
+ assert not re.search(r'^(jal|jr)\b',a,re.M)
+ops=[('==','je'),('!=','jne'),('<','jl'),('>','jg'),('<=','jle'),('>=','jge')]
+bs=[(f'if (x {op} 1) begin end',[j]) for op,j in ops]+[
+ ('if (x < 1) begin end else begin end',['jl']),('while (x < 2) begin end',['jl']),
+ ('if (x == 1) begin if (x != 2) begin end end',['je','jne']),
+ ('while (x >= 1) begin while (x <= 2) begin end end',['jge','jle']),
+ ('if (x < 1) begin end while (x > 2) begin end if (x == 3) begin end',['jl','jg','je'])]
+fs=[
+ ('int f(); begin f(); end int f() begin end',['label0'],['label0']),
+ ('int f(int n); begin f(7); end int f(int n) begin end',['label0'],['label0']),
+ ('int f(); begin f(); f(); end int f() begin end',['label0','label0'],['label0']),
+ ('int f(); int g(); begin f(); g(); end int f() begin end int g() begin end',['label0','label1'],['label0','label1']),
+ ('int f(); int g(); begin f(); end int f() begin g(); end int g() begin end',['label0','label1'],['label0','label1']),
+ ('int f(); begin end int f() begin end',[],['label0']),
+ ('int f(); int g(); begin g(); end int g() begin end int f() begin end',['label1'],['label1','label0'])]
+cases=[
+('begin end',0,''),('int x; float y; begin read x; write x; end',0,''),
+('int x; int x; begin end',1,'ja declarada'),('int f(); int f(); begin end',1,'ja declarada'),
+('begin f(); end',1,'nao declarada'),('int f(int x); begin f(); end',1,'incorreto'),
+('int f(int x); begin f(1.5); end',1,'ARGUMENTO INVALIDO'),('begin end int f() begin end',1,'prototipada'),
+('int x;',1,'268'),('begin',1,'Esperado END'),('begin write "a" end',1,'59'),
+('begin then end',1,'Comando desconhecido'),('begin ! end',1,'Token lexico invalido'),
+('int x; begin if (x < ) begin end end',1,'Expressao invalida'),
+('int x; begin while (x < 1) begin write ; end end',1,'Comando incompleto'),
+('int f(); begin end int f() begin',1,'Esperado END'),('int f(int x); begin f(',1,'Esperado argumento'),
+('begin end read',1,'Tipo da')]
+arith=[('+',2,3,5),('-',10,3,7),('-',3,10,-7),('*',2,3,6),('*',10,5,50),('*',-3,4,-12),('/',12,3,4),('/',7,2,3),('/',20,5,4),('/',-12,3,-4),('/',12,-3,-4)]
+P('driver.c').write_text(r'''#include "gen.h"
+extern FILE *output_file;
+int main(int argc, char **argv){
+ output_file=stdout;
+ gen_preambule_code();
+ puts("mov r12,rsp");
+ if(argc==4){
+  genNum(argv[2]); genNum(argv[3]);
+  switch(argv[1][0]){
+   case '+': genAdd(); break;
+   case '-': genSub(); break;
+   case '*': genMult(); break;
+   case '/': genDiv(); break;
+  }
+  puts("pop r8");
+ }else{
+  puts("xor r8,r8");
+  gen_jal_label_name("procedimento");
+  puts("inc r8");
+ }
+ puts("cmp rsp,r12\njne falha\npush r8\nmov rsi,rsp\nmov edx,8\nmov edi,1\nmov eax,1\nsyscall\npop r8");
+ gen_epilog_code();
+ gen_label("falha");
+ puts("mov edi,1\nmov eax,60\nsyscall");
+ if(argc!=4){
+  gen_label("procedimento");
+  puts("mov r8,41");
+  gen_jr_ra();
+ }
+ return 0;
+}
+''')
+run('make','-B')
+for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-sanitize-recover=all','-no-pie'])]:
+ flags=['gcc','-g','-O1','-Wall','-Wextra',*extra]
+ run(*flags,'lex.c','synt.c','symbols.c','gen.c','-o','compiler')
+ run(*flags,'driver.c','symbols.c','gen.c','-o','driver')
+ for i,(body,js) in enumerate(bs):
+  a,_=compile_src('int x; begin '+body+' end')
+  inspect(a)
+  found=re.findall(r'^cmp eax,ebx\n(j\w+) (bool_label\d+)\nmov rcx,0\n\2:\nmov rax, rcx\npush rax$',a,re.M)
+  assert [x for x,_ in found]==js and a.count('mov rcx,1\ncmp eax,ebx')==len(js)
+  assemble()
+  print(mode,'booleano',i+1,js)
+ for i in (0,7):
+  hashes=[]
+  for n in range(5):
+   a,_=compile_src('int x; begin '+bs[i][0]+' end')
+   path=P(f'rep{i}-{n}.asm')
+   path.write_bytes(P('p.cc.asm').read_bytes())
+   hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+   assemble(str(path))
+  assert len(set(hashes))==1
+  print(mode,'hash',i,hashes[0])
+ for i,(src,calls,defs) in enumerate(fs):
+  a,_=compile_src(src); inspect(a)
+  assert re.findall(r'^call (\w+)$',a,re.M)==calls
+  _,after=a.split('mov rax, 60\nxor rdi, rdi\nsyscall\n')
+  assert re.findall(r'^(label\d+):',after,re.M)==defs and after.count('ret\n')==len(defs)
+  assemble(link=True); run('./p')
+  print(mode,'procedimento',i+1,'rc 0')
+ for op,x,y,result in arith+[('p',0,0,42)]:
+  args=[op,str(x),str(y)] if op!='p' else []
+  P('driver.asm').write_bytes(run('./driver',*args))
+  assemble('driver.asm',True)
+  actual,=struct.unpack('<q',run('./p'))
+  assert actual==result
+  print(mode,'isolado',x,op,y,actual)
+ for i,(src,rc,msg) in enumerate(cases,1):
+  a,out=compile_src(src,rc)
+  assert msg in out and ('FALHA NA COMPILACAO' in out)==bool(rc)
+  print(mode,'C02',i,rc)
+ # NOVA ALTERACAO [EXTRA-LABEL]: reproduz a colisao conhecida ate a etapa 6.
+ a,_=compile_src('int label0; int f(); begin end int f() begin end')
+ assert a.count('label0:')==2
+ r=sp.run(['nasm','-f','elf64','p.cc.asm','-o','p.o'],capture_output=True)
+ assert r.returncode!=0 and b'label0' in r.stderr
+ print('colisao confirmada',mode,r.stderr.decode().splitlines()[0])

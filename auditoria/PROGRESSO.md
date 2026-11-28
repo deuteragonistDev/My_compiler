@@ -1,0 +1,9 @@
+# Registro incremental
+
+Base limpa em `2750010`, branch `jaoza/minha-versao`. O enunciado local termina na gramática de protótipos. Para os demais itens usamos o checklist da auditoria e a arquitetura x86-64 definida para o projeto. Escopo global, procedimentos sem retorno.
+
+## Etapa 0
+
+Execute `python3 /projeto/auditoria/regressao.py` no contêiner criado por iniciar.ps1. A suíte copia os fontes para um diretório temporário e registra comandos, resultados e saídas em execucoes.jsonl. ASan/UBSan ativos na segunda configuração, detecção de vazamentos suspensa até M03. Cobertura de base: 18 casos C02, seis operadores, controle aninhado, cinco repetições de IF e WHILE, sete procedimentos, onze operações e prova isolada de retorno/pilha. Colisão label0 reproduzida. Pendências funcionais incluem operandos, atribuição, assinaturas, tabelas e E/S.
+
+GCC -O1 sinalizou b2 possivelmente não inicializada em E, T e F. O curto-circuito impede a leitura no caminho de falha. Revisão prevista em A04.
