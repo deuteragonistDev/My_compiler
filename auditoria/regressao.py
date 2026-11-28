@@ -128,18 +128,16 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
   a,out=compile_src(src,rc)
   assert msg in out and ('FALHA NA COMPILACAO' in out)==bool(rc)
   print(mode,'C02',i,rc)
- # NOVA ALTERACAO [EXTRA-LABEL]: reproduz a colisao conhecida ate a etapa 6.
- a,_=compile_src('int label0; int f(); begin end int f() begin end')
- assert a.count('label0:')==2
- r=sp.run(['nasm','-f','elf64','p.cc.asm','-o','p.o'],capture_output=True)
- assert r.returncode!=0 and b'label0' in r.stderr
- print('colisao confirmada',mode,r.stderr.decode().splitlines()[0])
+ # NOVA ALTERACAO [EXTRA-LABEL]: variaveis, reservados e procedimentos coexistem.
+ fonte='int label0; int str0; int boollabel0; int rax; int main; int f(); begin rax=1; main=rax; f(); end int f() begin end'
+ a,_=compile_src(fonte); inspect(a); assemble(link=True); run('./p')
+ assert compile_src(fonte)[0]==a
 
  # NOVA ALTERACAO [A05] [R.1]: inicializa dados na copia e observa o ramo tomado e RSP.
  for operador,predicado in zip([op for op,_ in ops], [int.__eq__,int.__ne__,int.__lt__,int.__gt__,int.__le__,int.__ge__]):
   for x,y in [(-2**63,2**63-1),(2**63-1,-2**63),(0,0)]:
    a,_=compile_src(f'int x; int y; begin if (x {operador} y+0) begin end end')
-   a=a.replace('x: dq 0',f'x: dq {x}').replace('y: dq 0',f'y: dq {y}')
+   a=a.replace('__var_x: dq 0',f'__var_x: dq {x}').replace('__var_y: dq 0',f'__var_y: dq {y}')
    a=a.replace('_start:', '_start:\nmov r12,rsp').replace('pop rax\ncmp rax, 0','pop rax\ncmp rsp,r12\njne erro\ncmp rax, 0')
    a=a.replace('jz label0','jz label0\nmov edi,1').replace('\nlabel0:', '\nlabel0:\nxor edi,edi')
    a=a.replace('xor rdi, rdi','').replace('section .data','erro: ud2\nsection .data')
@@ -151,7 +149,7 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  # NOVA ALTERACAO [A01] [2.2]: observa memoria final e equilibrio da pilha sem depender de WRITE.
  def observa(corpo,valor):
   a,_=compile_src('int a; int b; int c; begin '+corpo+' end')
-  a=a.replace('_start:', '_start:\nmov r12,rsp').replace('mov rax, 60','cmp rsp,r12\njne erro\nmov eax,1\nmov edi,1\nlea rsi,[rel a]\nmov edx,8\nsyscall\nmov rax, 60')
+  a=a.replace('_start:', '_start:\nmov r12,rsp').replace('mov rax, 60','cmp rsp,r12\njne erro\nmov eax,1\nmov edi,1\nlea rsi,[rel __var_a]\nmov edx,8\nsyscall\nmov rax, 60')
   P('obs.asm').write_text(a+'\nsection .text\nerro: ud2\n')
   assemble('obs.asm',True)
   assert struct.unpack('<q',run('./p'))==(valor,)

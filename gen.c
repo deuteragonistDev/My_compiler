@@ -16,18 +16,20 @@ extern type_symbol_table_variables global_symbol_table_variables;
 extern type_symbol_table_string symbol_table_string;
 char output_file_name[MAX_CHAR];
 FILE *output_file;
+// NOVA ALTERACAO [EXTRA-LABEL]: prefixo exclusivo dos dados nomeados pelo usuario.
+#define VAR_ASM "__var_"
 
 // NOVA ALTERACAO [A05] [R.1]: empilha o valor de 64 bits da variavel.
 void gen_assign(char *name)
 {
     // NOVA ALTERACAO [A01] [2.2, R.1]: transfere o topo da pilha para a variavel.
-    fprintf(output_file,"pop rax\nmov [rel %s], rax\n",name);
+    fprintf(output_file,"pop rax\nmov [rel " VAR_ASM "%s], rax\n",name);
 }
 
 // NOVA ALTERACAO [A05] [R.1]: carrega o operando.
 void gen_id(char *name)
 {
-    fprintf(output_file, "mov rax, [rel %s]\npush rax\n", name);
+    fprintf(output_file, "mov rax, [rel " VAR_ASM "%s]\npush rax\n", name);
 }
 
 /**
@@ -141,7 +143,7 @@ void gen_data_section(void)
     n = global_symbol_table_variables.n_variables;
     for (i = 0; i < n; i++)
     {
-        fprintf(output_file, "%s: ", global_symbol_table_variables.variable[i].name);
+        fprintf(output_file, VAR_ASM "%s: ", global_symbol_table_variables.variable[i].name);
 
         switch (global_symbol_table_variables.variable[i].type)
         { // Por enquanto gera endereco zero
@@ -357,7 +359,7 @@ void gen_read(char *lexeme_of_id, int type)
     case INT:
         fprintf(output_file, "\n;le valor inteiro\n");
         fprintf(output_file, "mov edx,4\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,3\n");
         fprintf(output_file, "int 0x80\n");
@@ -365,7 +367,7 @@ void gen_read(char *lexeme_of_id, int type)
     case FLOAT:
         fprintf(output_file, "\n;le valor float\n");
         fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,3\n");
         fprintf(output_file, "int 0x80\n");
@@ -373,7 +375,7 @@ void gen_read(char *lexeme_of_id, int type)
     case CHAR:
         fprintf(output_file, "\n;le valor char\n");
         fprintf(output_file, "mov edx,1\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,3\n");
         fprintf(output_file, "int 0x80\n");
@@ -381,7 +383,7 @@ void gen_read(char *lexeme_of_id, int type)
     case STRING:
         fprintf(output_file, "\n;le valor string\n");
         fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx," VAR_ASM "%s\n", lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,3\n");
         fprintf(output_file, "int 0x80\n");
@@ -399,7 +401,7 @@ void gen_write(char *lexeme_of_id, int type)
     /*
     //Codigo antigo, demanda estudo para ser usado com o liker GCC no Linux
     fprintf(output_file, "mov rdi, fmtstr0\n");
-    fprintf(output_file, "mov rsi, [rel %s]\n", lexeme_of_id);
+    fprintf(output_file, "mov rsi, [rel " VAR_ASM "%s]\n", lexeme_of_id);
     fprintf(output_file, "mov rax, 0\n");
     fprintf(output_file, "call printf\n");
     */
@@ -408,7 +410,7 @@ void gen_write(char *lexeme_of_id, int type)
     case INT:
         fprintf(output_file, "\n;escreve valor inteiro\n");
         fprintf(output_file, "mov edx,4\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,4\n");
         fprintf(output_file, "int 0x80\n");
@@ -416,7 +418,7 @@ void gen_write(char *lexeme_of_id, int type)
     case FLOAT:
         fprintf(output_file, "\n;escreve valor float\n");
         fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,4\n");
         fprintf(output_file, "int 0x80\n");
@@ -424,7 +426,7 @@ void gen_write(char *lexeme_of_id, int type)
     case CHAR:
         fprintf(output_file, "\n;escreve valor char\n");
         fprintf(output_file, "mov edx,1\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,4\n");
         fprintf(output_file, "int 0x80\n");
@@ -432,7 +434,7 @@ void gen_write(char *lexeme_of_id, int type)
     case STRING:
         fprintf(output_file, "\n;escreve valor string\n");
         fprintf(output_file, "mov edx,16\n");
-        fprintf(output_file, "mov ecx,%s\n", lexeme_of_id);
+        fprintf(output_file, "mov ecx,%s%s\n", lexeme_of_id[0] == '_' ? "" : VAR_ASM, lexeme_of_id);
         fprintf(output_file, "mov ebx,1\n");
         fprintf(output_file, "mov eax,4\n");
         fprintf(output_file, "int 0x80\n");

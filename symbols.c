@@ -110,7 +110,7 @@ type_symbol_table_string_entry *sym_string_declare(char *s)
   {
     int n_str;
     char str_name[MAX_TOKSZ];
-    snprintf(str_name, sizeof str_name, "str%d", symbol_table_string.n_strings);
+    snprintf(str_name, sizeof str_name, "__str%d", symbol_table_string.n_strings);
     n_str = symbol_table_string.n_strings;
 
     strcpy(symbol_table_string.string[n_str].value, s);

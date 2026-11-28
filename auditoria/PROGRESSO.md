@@ -17,3 +17,5 @@ Etapa 3 — controle de fluxo validado em execução, inclusive o laço de 10.00
 Etapa 4 — testes diretos de API cobrem 4096 variáveis, 64 strings, 64 funções, índices, contagens -1/0/8/9, impressão e reinicialização.
 
 Etapa 5 — protótipos não utilizados permitidos. Chamadas verificam tipo por posição; implementações exigem nomes e tipos do protótipo, pois os parâmetros são globais. Colisões, definições duplicadas e chamadas sem corpo são erros. GCC sem avisos em -O1.
+
+Etapa 6 — VAR_ASM separa dados nomeados pelo usuário de labels internos e registradores. Constantes usam __str. O léxico só aceita letra inicial e alfanuméricos. A colisão histórica passou a ser teste positivo com execução e repetibilidade.
