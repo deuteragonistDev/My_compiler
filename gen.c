@@ -17,6 +17,12 @@ extern type_symbol_table_string symbol_table_string;
 char output_file_name[MAX_CHAR];
 FILE *output_file;
 
+// NOVA ALTERACAO [A05] [R.1]: empilha o valor de 64 bits da variavel.
+void gen_id(char *name)
+{
+    fprintf(output_file, "mov rax, [rel %s]\npush rax\n", name);
+}
+
 /**
  * @brief Funcao que gera codigo de montagem para SOMA
  *
@@ -133,7 +139,8 @@ void gen_data_section(void)
         switch (global_symbol_table_variables.variable[i].type)
         { // Por enquanto gera endereco zero
         case INT:
-            fprintf(output_file, "dd \"%%d\", 4\n");
+            // NOVA ALTERACAO [A05] [R.1]: inteiro com sinal ocupa uma palavra de 64 bits.
+            fprintf(output_file, "dq 0\n");
             break;
         case STRING:
             fprintf(output_file, "db \"                \" \n");
@@ -260,7 +267,8 @@ void gen_bool(int oper)
 
     // zago-jp: adiciona a quebra de linha para
     // impedir a concatenacao das instrucoes Assembly.
-    fprintf(output_file, "cmp eax,ebx\n");
+    // NOVA ALTERACAO [A05] [R.1]: compara toda a palavra carregada.
+    fprintf(output_file, "cmp rax,rbx\n");
 
     switch (oper)
     {

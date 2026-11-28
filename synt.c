@@ -792,13 +792,24 @@ int statement(void)
  *        no padrao 'id op_rel expr'
  *
  */
+// NOVA ALTERACAO [A05] [R.1]: B e F usam a mesma verificacao de tipo e declaracao.
+static int operando_inteiro(void)
+{
+    type_symbol_table_entry *simbolo = sym_find(lookahead->lexema, &global_symbol_table_variables);
+    if (!simbolo || simbolo->type != INT) {
+        printf("[ERRO] Esperada variavel inteira declarada: %s\n", lookahead->lexema);
+        return false;
+    }
+    if (!match(ID))
+        return false;
+    gen_id(simbolo->name);
+    return true;
+}
+
 int B()
 {
     int operator;
-    char lexema_of_id[MAX_CHAR];
-    strcpy(lexema_of_id, lookahead->lexema);
-    // @zago-jp interrompe a regra se o reconhecimento falhar.
-    if (!match(ID))
+    if (!operando_inteiro())
         return false;
     // gen_id(lexema_of_id);
     if (boolOperator(&operator))
@@ -968,7 +979,10 @@ int F()
             b2 = match(')');
         return b1 && b2;
     }
-    else if (lookahead->tag == NUM_INT || lookahead->tag == NUM_FLOAT)
+    // NOVA ALTERACAO [A05] [R.1]: fatores aceitam variaveis inteiras e numeros inteiros.
+    else if (lookahead->tag == ID)
+        return operando_inteiro();
+    else if (lookahead->tag == NUM_INT)
     {
         int b1, num = lookahead->tag; // num é uma gambiarra pois serve para aceitar tanto float quanto int, assim ele só pula o numero
         char lexema[MAX_TOKEN];

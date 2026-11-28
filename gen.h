@@ -18,6 +18,8 @@
 #include "symbols.h"
 
 // Prototipos
+// NOVA ALTERACAO [A05] [R.1]: carrega um inteiro da memoria.
+void gen_id(char *name);
 void genAdd();
 void genSub();
 void genMult();

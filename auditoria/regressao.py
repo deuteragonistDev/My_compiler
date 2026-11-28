@@ -96,8 +96,8 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  for i,(body,js) in enumerate(bs):
   a,_=compile_src('int x; begin '+body+' end')
   inspect(a)
-  found=re.findall(r'^cmp eax,ebx\n(j\w+) (bool_label\d+)\nmov rcx,0\n\2:\nmov rax, rcx\npush rax$',a,re.M)
-  assert [x for x,_ in found]==js and a.count('mov rcx,1\ncmp eax,ebx')==len(js)
+  found=re.findall(r'^cmp rax,rbx\n(j\w+) (bool_label\d+)\nmov rcx,0\n\2:\nmov rax, rcx\npush rax$',a,re.M)
+  assert [x for x,_ in found]==js and a.count('mov rcx,1\ncmp rax,rbx')==len(js)
   assemble()
   print(mode,'booleano',i+1,js)
  for i in (0,7):
@@ -134,3 +134,16 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  r=sp.run(['nasm','-f','elf64','p.cc.asm','-o','p.o'],capture_output=True)
  assert r.returncode!=0 and b'label0' in r.stderr
  print('colisao confirmada',mode,r.stderr.decode().splitlines()[0])
+
+ # NOVA ALTERACAO [A05] [R.1]: inicializa dados na copia e observa o ramo tomado e RSP.
+ for operador,predicado in zip([op for op,_ in ops], [int.__eq__,int.__ne__,int.__lt__,int.__gt__,int.__le__,int.__ge__]):
+  for x,y in [(-2**63,2**63-1),(2**63-1,-2**63),(0,0)]:
+   a,_=compile_src(f'int x; int y; begin if (x {operador} y+0) begin end end')
+   a=a.replace('x: dq 0',f'x: dq {x}').replace('y: dq 0',f'y: dq {y}')
+   a=a.replace('_start:', '_start:\nmov r12,rsp').replace('pop rax\ncmp rax, 0','pop rax\ncmp rsp,r12\njne erro\ncmp rax, 0')
+   a=a.replace('jz label0','jz label0\nmov edi,1').replace('\nlabel0:', '\nlabel0:\nxor edi,edi')
+   a=a.replace('xor rdi, rdi','').replace('section .data','erro: ud2\nsection .data')
+   P('obs.asm').write_text(a)
+   assemble('obs.asm',True); run('./p',rc=int(predicado(x,y)))
+ for cond in ['z < 1','x < z','x < 1.2']:
+  compile_src(f'int x; begin if ({cond}) begin end end',1)
