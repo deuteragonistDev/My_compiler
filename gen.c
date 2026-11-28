@@ -52,7 +52,8 @@ void genMult()
     fprintf(output_file, ";Multiplicacao\n");
     fprintf(output_file, "pop rax\n");
     fprintf(output_file, "pop rbx\n");
-    fprintf(output_file, "imult rax,rbx\n");
+    // NOVA ALTERACAO: multiplica os inteiros com a instrucao imul de dois operandos.
+    fprintf(output_file, "imul rax,rbx\n");
     fprintf(output_file, "push rax\n");
 }
 
@@ -65,7 +66,9 @@ void genDiv()
     fprintf(output_file, ";Divisao\n");
     fprintf(output_file, "pop rbx\n");
     fprintf(output_file, "pop rax\n");
-    fprintf(output_file, "idiv rax,rbx\n");
+    // NOVA ALTERACAO: estende o dividendo com sinal em RDX:RAX antes de dividir por RBX.
+    fprintf(output_file, "cqo\n");
+    fprintf(output_file, "idiv rbx\n");
     fprintf(output_file, "push rax\n");
 }
 
