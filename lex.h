@@ -19,6 +19,8 @@
 
 // Prototipos
 void initLex(char *);
+// NOVA ALTERACAO [M03]: fecha o fluxo pertencente ao lexico.
+void fecharLex(void);
 type_token *getToken();
 type_token *keyWordFind(char *);
 

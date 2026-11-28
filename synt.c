@@ -30,6 +30,8 @@ extern FILE *output_file;
 static int token_valido(void)
 {
     // verifica se o lexico retornou um token de erro.
+    // NOVA ALTERACAO [M03]: getToken diagnostica falhas de alocacao.
+    if (!lookahead) return false;
     if (lookahead->tag == ERROR)
     {
         printf("[ERRO] Token lexico invalido: '%s'\n",
@@ -54,6 +56,8 @@ int match(int token_tag)
 
     if (lookahead->tag == token_tag)
     {
+        // NOVA ALTERACAO [M03]: a TS copia nomes; nenhum valor aponta para o token.
+        free(lookahead);
         lookahead = getToken(); // Pega o proximo token por meio do lexico
         // @zago-jp propaga imediatamente erro lexico ao avancar.
         return token_valido();
@@ -943,11 +947,19 @@ int main(int argc, char *argv[])
     // verifica se o arquivo foi aberto.
     if (output_file == NULL)
     {
+        // NOVA ALTERACAO [M03]: libera os recursos mesmo na falha de abertura.
+        free(lookahead);
+        fecharLex();
         printf("[ERRO] Nao foi possivel criar o arquivo Assembly.\n");
         return EXIT_FAILURE;
     }
 
     sucess = program(); // Chamada da derivacao/funcao inicial da gramatica
+
+    // NOVA ALTERACAO [M03]: libera o ultimo token no sucesso ou no primeiro erro.
+    free(lookahead);
+    lookahead = NULL;
+    fecharLex();
 
     // verifica erros de escrita e fecha o arquivo.
     // @zago-jp: preserva o erro de escrita e verifica a descarga no fechamento.

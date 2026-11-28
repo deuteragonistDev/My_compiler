@@ -9,7 +9,7 @@ for arquivo in [*raiz.glob('*.c'), *raiz.glob('*.h'), raiz/'makefile']:
 os.chdir(pasta)
 print('Evidencias:', pasta, flush=True)
 registro = open('execucoes.jsonl','w',encoding='utf8')
-os.environ.update(ASAN_OPTIONS='detect_leaks=0',UBSAN_OPTIONS='halt_on_error=1')
+os.environ.update(ASAN_OPTIONS='detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
 def run(*args,rc=0):
  r=sp.run(args,capture_output=True,timeout=4)
  registro.write(json.dumps(dict(comando=args,esperado=rc,retorno=r.returncode,stdout=r.stdout.hex(),stderr=r.stderr.decode(),timeout=4,asm=P('p.cc.asm').exists()))+'\n')
@@ -209,3 +209,10 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
  entrada_saida('int f(int x,int y); begin x=2; y=4; f(y,x+1); end int f(int x,int y) begin write x; write y; end','','43')
  entrada_saida('int f(string x,string y); begin x="um"; y="dois"; f(y,x); end int f(string x,string y) begin write x; write y; end','','doisum')
  entrada_saida('int f(float x,char c,string s); int g(char z); begin f(1.5,\'A\',"oi"); end int g(char z) begin write z; end int f(float x,char c,string s) begin write x; g(c); write s; end','','1.5Aoi')
+
+ # NOVA ALTERACAO [M03]: ultimo token em sucesso, erro lexico e falha na abertura da saida.
+ for fonte in ['int '+('x'*31)+'; begin end','int '+('x'*32)+'; begin end','begin write "abc']:
+  compile_src(fonte,0 if 'x'*31+';' in fonte and 'x'*32 not in fonte else 1)
+ P('sem.cc').write_text('begin end')
+ P('sem.cc.asm').mkdir(exist_ok=True)
+ assert b'Assembly' in run('./compiler','sem.cc',rc=1)

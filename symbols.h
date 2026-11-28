@@ -28,6 +28,7 @@ struct st_symbol_table_entry
 {
   int type;
   char name[MAX_TOKSZ];
+  // NOVA ALTERACAO [M03]: referencia emprestada da API; o parser fornece NULL.
   void *value;
   // int addr;
 };

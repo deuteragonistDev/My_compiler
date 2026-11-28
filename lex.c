@@ -55,6 +55,13 @@ void initLex(char input_file_name[])
 	}
 }
 
+// NOVA ALTERACAO [M03]: o fluxo pertence ao lexico ate o fim da compilacao.
+void fecharLex(void)
+{
+    fclose(input_file);
+    input_file = NULL;
+}
+
 /**
  * @brief Analisa o proximo comando no código de entrada e retorna estrutura de
  * dados com Token correspondente (ponteiro).
@@ -78,7 +85,8 @@ type_token *getToken()
 	if (token == NULL)
 	{
 		printf("[ERRO] Falha na alocacao do token\n");
-		exit(EXIT_FAILURE);
+		// NOVA ALTERACAO [M03, C02]: deixa o chamador fechar os recursos abertos.
+		return NULL;
 	}
 
 	ch = fgetc(input_file);
