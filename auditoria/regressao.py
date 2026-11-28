@@ -159,3 +159,12 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
   observa('b=4; a='+expr+';',valor)
  for cmd in ['z=1;','a=z;','a=1+;','a=(1;','a=1','a=1.5;','a=9223372036854775808;']:
   compile_src('int a; begin '+cmd+' end',1)
+
+ # NOVA ALTERACAO [A05, A01] [R.1]: controle de fluxo com estado real e limite de tempo.
+ for limite in [0,1,5,10000]:
+  observa(f'a=0; while (a < {limite}) begin a=a+1; end',limite)
+ for inicial,esperado in [(10,1),(2,2)]:
+  observa(f'a={inicial}; if (a > 5) begin b=1; end else begin b=2; end a=b;',esperado)
+ observa('while (b<3) begin c=0; while (c<4) begin a=a+1; c=c+1; end b=b+1; end',12)
+ observa('if (b==0) begin while (b<3) begin if (b!=1) begin a=a+1; end b=b+1; end end',2)
+ observa('if (b==0) begin if (c==0) begin a=4; end end',4)

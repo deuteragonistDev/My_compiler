@@ -11,3 +11,5 @@ GCC -O1 sinalizou b2 possivelmente não inicializada em E, T e F. O curto-circui
 Etapa 1 — inteiros de 64 bits com sinal (largura não prescrita). Testados os seis operadores com extremos, igualdade, variáveis e RSP. Fatores float rejeitados em expressões inteiras.
 
 Etapa 2 — atribuições inteiras geram armazenamento em memória. Testes observam oito bytes assinados e verificam RSP, precedência, associatividade e rejeições.
+
+Etapa 3 — controle de fluxo validado em execução, inclusive o laço de 10.000 iterações, blocos aninhados e ambos os ramos. Somente testes.
