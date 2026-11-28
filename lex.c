@@ -36,7 +36,9 @@ type_token key_words[] = {
 	{EQUAL, "==", 0},
 	{NE, "!=", 0},
 	{GE, ">=", 0},
-	{LE, "<=", 0}};
+	{LE, "<=", 0},
+	{ENDTOKEN, "", 0}
+};
 
 /**
  * @brief Processo de inicializacao do lexico. Recebe o arquivo de entrada
@@ -58,18 +60,27 @@ void initLex(char input_file_name[])
  * dados com Token correspondente (ponteiro).
  *
  * @return type_token*
+ * @note NOVA ALTERACAO: o modulo que recebe o token deve liberar sua memoria
+ *       com free() quando nao precisar mais dele.
  */
 type_token *getToken()
 {
-	char buffer[MAX_CHAR];
+	// zago-jp: inicializa o buffer com zeros e remover strcpy.
+	char buffer[MAX_CHAR] = {0};
 	int pos_buffer;
 	type_token *token;
 	type_token *key_found;
-	char ch;
+	int ch;
 
 	pos_buffer = 0;
-	token = (type_token *)malloc(sizeof(type_token));
-	strcpy(buffer, "");
+	token = calloc(1, sizeof(type_token));
+
+	if (token == NULL)
+	{
+		printf("[ERRO] Falha na alocacao do token\n");
+		exit(EXIT_FAILURE);
+	}
+
 	ch = fgetc(input_file);
 
 	// Consome espacos, tabulacoes e quebras de linha
@@ -81,55 +92,94 @@ type_token *getToken()
 	// Verifica se NUMERO
 	if (isdigit(ch))
 	{
-		// constroi buffer com os digitos
+		// Consome a parte inteira
 		while (isdigit(ch))
 		{
+			if (pos_buffer >= MAX_CHAR - 1)
+			{
+				printf("[ERRO] Numero muito grande\n");
+
+				token->tag = ERROR;
+				return token;
+			}
+
 			buffer[pos_buffer++] = ch;
 			ch = fgetc(input_file);
 		}
+
+		// Inicialmente considera um numero inteiro
+		token->tag = NUM_INT;
+
 		// Verifica se eh ponto flutuante
 		if (ch == '.')
 		{
+			if (pos_buffer >= MAX_CHAR - 1)
+			{
+				printf("[ERRO] Numero muito grande\n");
+
+				token->tag = ERROR;
+				return token;
+			}
+
 			buffer[pos_buffer++] = ch;
 			ch = fgetc(input_file);
+
 			while (isdigit(ch))
 			{
+				if (pos_buffer >= MAX_CHAR - 1)
+				{
+					printf("[ERRO] Numero muito grande\n");
+
+					token->tag = ERROR;
+					return token;
+				}
+
 				buffer[pos_buffer++] = ch;
 				ch = fgetc(input_file);
 			}
-			ungetc(ch, input_file);
-			buffer[pos_buffer] = '\0';
-			token->tag = NUM_FLOAT;
-			strcpy(token->lexema, buffer);
-			token->value = 0;
-		}
-		else
-		{
 
-			ungetc(ch, input_file);
-			buffer[pos_buffer] = '\0';
-			token->tag = NUM_INT;
-			strcpy(token->lexema, buffer); // copia buffer para lexema
+			token->tag = NUM_FLOAT;
 		}
-	} // Verifica se entrada eh um alfa-numerico (palavra reservada ou
-	  // identificador)
+
+		if (ch != EOF)
+			ungetc(ch, input_file);
+
+		buffer[pos_buffer] = '\0';
+		strcpy(token->lexema, buffer);
+		token->value = 0;
+	}
+	// Verifica se entrada eh um alfa-numerico (palavra reservada ou identificador)
 	else if (isalpha(ch))
 	{
 		buffer[pos_buffer++] = ch;
 		ch = fgetc(input_file);
+
 		while (isalnum(ch))
 		{
+			if (pos_buffer >= MAX_CHAR - 1)
+			{
+				printf("[ERRO] Identificador muito grande\n");
+
+				token->tag = ERROR;
+				strcpy(token->lexema, "");
+				token->value = 0;
+
+				return token;
+			}
+
 			buffer[pos_buffer++] = ch;
 			ch = fgetc(input_file);
 		}
-		ungetc(ch, input_file);
+
+		// devolve o caractere somente se nao for EOF.
+		if (ch != EOF)
+			ungetc(ch, input_file);
+
 		buffer[pos_buffer] = '\0';
 		key_found = keyWordFind(buffer);
 		if (key_found != NULL)
 		{ // Palavra reservada
-			token->tag = key_found->tag;
-			strcpy(token->lexema, key_found->lexema);
-			token->value = key_found->value;
+			*token = *key_found;
 			// o token sera retornado no final da funcao
 		}
 		else
@@ -208,9 +258,33 @@ type_token *getToken()
 		}
 		else
 		{
-			ungetc(ch, input_file);
+			// evita devolver EOF ao arquivo.
+			if (ch != EOF)
+				ungetc(ch, input_file);
+
 			token->tag = ASSIGN;
 			strcpy(token->lexema, "=");
+			token->value = 0;
+		}
+	}
+	// Verifica se NE -> '!=' @zago-jp
+	else if (ch == '!')
+	{
+		ch = fgetc(input_file);
+
+		if (ch == ASSIGN)
+		{
+			token->tag = NE;
+			strcpy(token->lexema, "!=");
+			token->value = 0;
+		}
+		else
+		{
+			if (ch != EOF)
+				ungetc(ch, input_file);
+
+			token->tag = ERROR;
+			strcpy(token->lexema, "!");
 			token->value = 0;
 		}
 	}
@@ -227,13 +301,17 @@ type_token *getToken()
 		}
 		else
 		{
-			ungetc(ch, input_file);
+			// evita devolver EOF ao arquivo dnv
+			if (ch != EOF)
+				ungetc(ch, input_file);
+
 			token->tag = LT;
 			strcpy(token->lexema, "<");
 			token->value = 0;
 		}
 	}
 	// Verifica se GT ou GE -> '<' ou '<='
+	// novo: este bloco trata '>' ou '>='.
 	else if (ch == GT)
 	{
 		// Primeiro trata '>='
@@ -246,57 +324,63 @@ type_token *getToken()
 		}
 		else
 		{
-			ungetc(ch, input_file);
+			// evita devolver EOF ao arquivo, terceiro ja
+			if (ch != EOF)
+				ungetc(ch, input_file);
+
 			token->tag = GT;
 			strcpy(token->lexema, ">");
 			token->value = 0;
 		}
 	}
 	// Verifica aspas duplas -> String
+	// @zago-jp: correção ao acesso indevido da memoria e lancamento e propagação de erro
 	else if (ch == DOUBLE_QUOTES)
 	{
 		buffer[pos_buffer++] = ch;
 		ch = fgetc(input_file);
-		// Consome toda a string, ateh encotrar o " seguinte
 
-		// TODO: Implementar um buffer com capacidade maior (acima de 32 caracteres)
-
-		while ((ch != DOUBLE_QUOTES) && (pos_buffer - 1 < MAX_CHAR))
+		while (ch != DOUBLE_QUOTES && ch != EOF)
 		{
+			if (pos_buffer >= MAX_CHAR - 2)
+			{
+				// aqui o erro eh de capacidade, nao de fechamento, corrigido kk
+				printf("[ERRO] TAMANHO DO BUFFER EXCEDIDO!, BUFFER SIZE MAX LENGTH: %d\n", MAX_CHAR);
+
+				token->tag = ERROR;
+				return token;
+			}
+
+			if (ch == '\0')
+			{
+				printf("[ERRO] Byte nulo dentro da string\n");
+				token->tag = ERROR;
+				return token;
+			}
+
 			buffer[pos_buffer++] = ch;
 			ch = fgetc(input_file);
 		}
 		/**
 		 * @note VERIFICAR SE ESTA LOGICA ESTA CORRETA
 		 * TODO: corrigir, certificar que recebeu o fechamento de "
-		 *
+		 * @zago-jp Correção
+		 * NOVA ALTERACAO: a verificacao de fechamento abaixo atende este TODO.
 		 */
 
 		// Se ch nao for " , e saiu do laço entao ocorreu um erro
 		if (ch != DOUBLE_QUOTES)
 		{
+			// erro: o laco terminou em EOF sem encontrar a aspa final.
 			printf("[ERRO] String nao fechada\n");
 			token->tag = ERROR;
-			strcpy(token->lexema, "");
-			token->value = 0;
 			return token;
 		}
 
-		// /**
-		//  * @note VERIFICAR SE ESTA LOGICA ESTA CORRETA!
-		//  * TODO: gerar erro, caso o tamanho da string seja maior que a capacidade do buffer
-		//  */
-		// if(pos_buffer <= MAX_CHAR){
-		//     printf("[ERRO] TAMANHO DO BUFFER EXCEDIDO!, BUFFER SIZE MAX LENGTH: %d\n", MAX_CHAR );
-		//     token->tag = ERROR;
-		//     strcpy(token->lexema, "");
-		//     token->value = 0;
-		//     return token;
-		// }
+		// Fecha a string adiconando "" no final
+		buffer[pos_buffer++] = DOUBLE_QUOTES;
+		buffer[pos_buffer] = '\0'; // insere \0 no final da string(finaliza lexema)
 
-		// Fecha a string
-		buffer[pos_buffer++] = DOUBLE_QUOTES; // não to entendo por que esta linha existe... se eu devo verificar se a ultima letra é o "! Att : acho que ta correto agora.
-		buffer[pos_buffer] = ENDTOKEN;		  // insere \0 no final da string
 		token->tag = STRING;
 		strcpy(token->lexema, buffer);
 		token->value = 0;
@@ -305,6 +389,16 @@ type_token *getToken()
 	{
 		buffer[pos_buffer++] = ch;
 		ch = fgetc(input_file);
+
+		// verifica o conteudo antes de armazenar no buffer.
+		// Rejeita EOF, aspa simples, byte nulo e quebras de linha.
+		if (ch == EOF || ch == '\'' || ch == '\0' || ch == '\n' || ch == '\r')
+		{
+			printf("[ERRO] Char invalido\n");
+			token->tag = ERROR;
+			return token;
+		}
+
 		buffer[pos_buffer++] = ch;
 		ch = fgetc(input_file);
 		if (ch != '\'')
@@ -315,30 +409,35 @@ type_token *getToken()
 			token->value = 0;
 			return token;
 		}
+
 		buffer[pos_buffer++] = ch;
-		buffer[pos_buffer] = ENDTOKEN; // insere \0 no final da string
+		buffer[pos_buffer] = '\0'; // insere \0 no final da string
 		token->tag = CHAR;
 		strcpy(token->lexema, buffer);
-		token->value = 0;
-	}
-	else if (ch == ASSIGN)
-	{
-		// Veerifica se operador de atribuição (ASSIGN) -> "="
-		token->tag = ASSIGN;
-		strcpy(token->lexema, "=");
 		token->value = 0;
 	}
 	// Verifica se FIM DE ARQUIVO (EOF)
 	else if (ch == EOF)
 	{
-		token->tag = ENDTOKEN;
-		strcpy(token->lexema, "\0");
+		// diferencia falha de leitura de fim de arquivo.
+		if (ferror(input_file))
+		{
+			printf("[ERRO] Falha na leitura do arquivo de entrada\n");
+			token->tag = ERROR;
+		}
+		else
+		{
+			token->tag = ENDTOKEN;
+		}
 	}
 	// ERRO
 	else
 	{
+		// novo erro: informa e preserva o caractere desconhecido.
+		printf("[ERRO] Caractere desconhecido: '%c' (codigo %d)\n", ch, ch);
 		token->tag = ERROR;
-		strcpy(token->lexema, "");
+		token->lexema[0] = ch;
+		token->lexema[1] = '\0';
 	}
 
 	return token;
@@ -354,14 +453,15 @@ type_token *getToken()
  */
 type_token *keyWordFind(char *word)
 {
-	int i;
-	i = 0;
+    int i = 0;
 
-	while (key_words[i].lexema[0] != '\0')
-	{
-		if (strcmp(word, key_words[i].lexema) == 0)
-			return &key_words[i];
-		i++;
-	}
-	return NULL;
+    while (key_words[i].tag != ENDTOKEN)
+    {
+        if (strcmp(word, key_words[i].lexema) == 0)
+            return &key_words[i];
+
+        i++;
+    }
+
+    return NULL;
 }

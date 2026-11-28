@@ -24,6 +24,20 @@ extern type_symbol_table_string symbol_table_string;
 extern char output_file_name[MAX_CHAR];
 extern FILE *output_file;
 
+// @zago-jp diagnostica ERROR inclusive nas regras que escolhem pelo lookahead.
+static int token_valido(void)
+{
+    // verifica se o lexico retornou um token de erro.
+    if (lookahead->tag == ERROR)
+    {
+        printf("[ERRO] Token lexico invalido: '%s'\n",
+               lookahead->lexema);
+
+        return false;
+    }
+    return true;
+}
+
 /**
  * @brief Verifica se o proximo caracter (a frente) na cadeia eh o esperado
  *
@@ -32,13 +46,20 @@ extern FILE *output_file;
  */
 int match(int token_tag)
 {
+    // @zago-jp so compara tokens validos.
+    if (!token_valido())
+        return false;
+
     if (lookahead->tag == token_tag)
     {
         lookahead = getToken(); // Pega o proximo token por meio do lexico
-        return true;
+        // @zago-jp propaga imediatamente erro lexico ao avancar.
+        return token_valido();
     }
+
     printf("[ERRO] Entrada processada: '%s' - tag esperada: '%d'\n",
            lookahead->lexema, token_tag);
+
     return false;
 }
 
@@ -47,24 +68,47 @@ int match(int token_tag)
  */
 int program(void)
 {
+    // @zago-jp verifica tambem o primeiro token da entrada.
+    if (!token_valido())
+        return false;
+
     gen_preambule(); // Temporariamente cria um preambulo adicional que permite o
                      // uso das funcoes scanf e printf
-    declarations();
+
+    // verifica se as declaracoes sao validas.
+    if (!declarations())
+        return false;
+
     gen_preambule_code(); // Chamada do gerador de codigo para escrita do
                           // cabecalho da secao de codigo
-    // #BEGIN implementar nao sei comoo
-    match(BEGIN); // suponho que seja assim
 
-    statements();
-    // #END implementar não sei como
-    match(END);
+    // BEGIN obrigatorio.
+    if (!match(BEGIN))
+        return false;
+
+    // verifica se os comandos sao validos.
+    if (!statements())
+        return false;
+
+    // END obrigatorio.
+    if (!match(END))
+        return false;
+
     // #codigo das funções implementar tambem
 
     gen_epilog_code();
-    while(func_code());
+
+    // processa as funcoes ate o fim do arquivo.
+    // Distingue o fim normal do arquivo de um erro de implementacao.
+    while (lookahead->tag != ENDTOKEN)
+    {
+        if (!func_code())
+            return false;
+    }
 
     gen_data_section(); // Chamada do gerador de codigo para declaracao de
                         // variaveis
+
     return true;
 }
 
@@ -75,14 +119,20 @@ int func_code(void){
 
     func_type = lookahead->tag;
     if (func_type == INT || func_type == FLOAT || func_type == CHAR || func_type == STRING){
-        match(func_type);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(func_type))
+            return false;
         if(lookahead->tag == ID){
             strcpy(func_name, lookahead->lexema); 
             search_func_symbol = sym_func_find(func_name);
             if (search_func_symbol != NULL){
-                match(ID);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(ID))
+                    return false;
                 if(lookahead->tag == OPEN_PAR){
-                    match(OPEN_PAR);
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!match(OPEN_PAR))
+                        return false;
                     while(lookahead->tag != CLOSE_PAR){
                         type_param = lookahead->tag;
                         if (type_param != INT && type_param != FLOAT && type_param != CHAR && type_param != STRING){
@@ -90,14 +140,20 @@ int func_code(void){
                                 return false;
                         }else{
 
-                            match(type_param);
+                            // @zago-jp interrompe a regra se o reconhecimento falhar.
+                            if (!match(type_param))
+                                return false;
                             if(lookahead->tag == ID){
                                 type_symbol_table_entry *search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
                                 if (search_symbol != NULL){
                                     if(search_symbol->type == type_param){
-                                        match(ID);
+                                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                                        if (!match(ID))
+                                            return false;
                                         if(lookahead->tag == COMMA){
-                                            match(COMMA);         
+                                            // @zago-jp interrompe a regra se o reconhecimento falhar.
+                                            if (!match(COMMA))
+                                                return false;
                                         }else if (lookahead->tag != CLOSE_PAR){     
                                             printf("[ERRO] lexema processado: '%s', tag processada '%d'\n", lookahead->lexema, lookahead->tag);
                                             return false;   
@@ -125,18 +181,24 @@ int func_code(void){
                         printf("[ERRO] Quantidade de parametros não coincide. Esperado '%d', processado'%d'\n",search_func_symbol->n_params, n_param);
                         return false;
                     }
-                    match(CLOSE_PAR);
-                    if(lookahead->tag == BEGIN){
-                        match(BEGIN);
-                        gen_label(search_func_symbol->label);
-                        //ALGO QUE REPRESENTE O CODIGO ACHO QUE STATEMENTS
-                        statements();
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!match(CLOSE_PAR))
+                        return false;
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!match(BEGIN))
+                        return false;
+                    gen_label(search_func_symbol->label);
+                    //ALGO QUE REPRESENTE O CODIGO ACHO QUE STATEMENTS
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!statements())
+                        return false;
 
-                        match(END);
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!match(END))
+                        return false;
 
-                        gen_jr_ra();
-                        return true;
-                    }
+                    gen_jr_ra();
+                    return true;
                 }else{
                     printf("[ERRO] Esperado abre chaves \"(\"\n");
                     return false;
@@ -163,9 +225,21 @@ int func_code(void){
  */
 int declarations(void)
 {
-    while (declaration())
-        ; // Laco para processamento continuo das declaracoes
-    return false;
+    // Laco para processamento continuo das declaracoes
+
+    // o BEGIN indica o fim normal das declaracoes.
+    while (lookahead->tag != BEGIN)
+    {
+        // @zago-jp diagnostica o delimitador inicial ausente.
+        if (lookahead->tag == ENDTOKEN || lookahead->tag == END)
+            return match(BEGIN);
+
+        // propaga falhas nas declaracoes se hoveer
+        if (!declaration())
+            return false;
+    }
+
+    return true;
 }
 
 /**
@@ -176,7 +250,7 @@ int declaration(void)
 {
     type_symbol_table_entry *search_symbol;
     type_symbol_table_func_entry *search_func_symbol;
-    int ok1, ok2;
+    int ok2;
     char var_name[MAX_CHAR];
     int var_type;
 
@@ -184,9 +258,13 @@ int declaration(void)
     var_type = lookahead->tag;
     if (var_type == INT || var_type == FLOAT || var_type == CHAR || var_type == STRING)
     {
-        match(var_type);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(var_type))
+            return false;
         strcpy(var_name, lookahead->lexema);
-        ok1 = match(ID); // Verifica ID
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(ID)) // Verifica ID
+            return false;
 
         // Declaracao de VARIAVEL
         if (lookahead->tag == SEMICOLON)
@@ -199,9 +277,11 @@ int declaration(void)
             }
             else
             {
-                sym_declare(var_name, var_type, 0, &global_symbol_table_variables);
+                // @zago-jp propaga falha de insercao na tabela.
+                if (sym_declare(var_name, var_type, 0, &global_symbol_table_variables) == NULL)
+                    return false;
                 ok2 = match(SEMICOLON); // Verifica se ; vem a seguir
-                return ok1 && ok2;
+                return ok2;
             }
         } // Declaracao de FUNCAO
         else if (lookahead->tag == OPEN_PAR)
@@ -214,7 +294,9 @@ int declaration(void)
             }
             else
             {
-                match(OPEN_PAR);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(OPEN_PAR))
+                    return false;
                 // Constroi lista de parametros
                 type_symbol_table_entry parameters[MAX_PARAMS];
                 int n_params;
@@ -224,19 +306,33 @@ int declaration(void)
 
                 while (lookahead->tag != CLOSE_PAR)
                 {
+                    // @zago-jp limita a lista antes de indexar parameters.
+                    if (n_params >= MAX_PARAMS)
+                    {
+                        printf("[ERRO] Limite de parametros excedido.\n");
+                        return false;
+                    }
                     p_type = lookahead->tag;
                     if (p_type == INT || p_type == FLOAT || p_type == CHAR || p_type == STRING)
                     {
-                        match(p_type);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(p_type))
+                            return false;
                         strcpy(p_name, lookahead->lexema);
-                        match(ID);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(ID))
+                            return false;
                         parameters[n_params].type = p_type;
                         strcpy(parameters[n_params].name, p_name);
-                        sym_declare(parameters[n_params].name, parameters[n_params].type, NULL, &global_symbol_table_variables); // ADICIONAR PARAMETROS NA TS DE VARIAVEISs *stv)
+                        // @zago-jp propaga falha de insercao na tabela.
+                        if (sym_declare(parameters[n_params].name, parameters[n_params].type, NULL, &global_symbol_table_variables) == NULL) // ADICIONAR PARAMETROS NA TS DE VARIAVEISs *stv)
+                            return false;
                         n_params++;
                         if (lookahead->tag == COMMA)
                         {
-                            match(COMMA);
+                            // @zago-jp interrompe a regra se o reconhecimento falhar.
+                            if (!match(COMMA))
+                                return false;
                             if ((lookahead->tag != INT) && (lookahead->tag != FLOAT) && (lookahead->tag != CHAR) && (lookahead->tag != STRING))
                             {
                                 printf("[ERRO] Erro na declaracao de parametro da funcao. Obrigatorio um tipo de dado apos a virgula.\n");
@@ -251,9 +347,11 @@ int declaration(void)
                     }
                 }
 
-                sym_func_declare(var_name, var_type, parameters, n_params);
+                // @zago-jp propaga falha de insercao na tabela.
+                if (sym_func_declare(var_name, var_type, parameters, n_params) == NULL)
+                    return false;
                 ok2 = match(CLOSE_PAR) && match(SEMICOLON);
-                return ok1 && ok2;
+                return ok2;
             }
         }
         else
@@ -280,15 +378,23 @@ int declaration(void)
 int statements(void)
 {
     // while (statement()); // processa enquanto houver comandos
-    int sucess;
-    do
+
+    // eND representa o fim normal dos comandos.
+    while (lookahead->tag != END)
     {
-        sucess = statement();
-    } while (sucess == true);
-    if (sucess == ERROR)
-        return ERROR;
-    else
-        return true;
+        // EOF antes de END indica bloco incomplet
+        if (lookahead->tag == ENDTOKEN)
+        {
+            printf("[ERRO] Esperado END antes do fim do arquivo.\n");
+            return false;
+        }
+
+        //  propaga erros encontrados nos comandos.
+        if (!statement())
+            return false;
+    }
+
+    return true;
 }
 
 /**
@@ -301,21 +407,25 @@ int statement(void)
     char lexeme_of_id[MAX_CHAR];
     type_symbol_table_entry *search_symbol;
     type_symbol_table_string_entry *gen_string;
-    int ok1, ok2, type;
+    int ok2, type;
     char string_value[MAX_CHAR];
 
     if (lookahead->tag == READ)
     {
-        match(READ);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(READ))
+            return false;
         strcpy(lexeme_of_id, lookahead->lexema);
-        ok1 = match(ID);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(ID))
+            return false;
         search_symbol = sym_find(lexeme_of_id, &global_symbol_table_variables);
         if (search_symbol != NULL)
         {
             type = search_symbol->type;
             gen_read(lexeme_of_id, type);
             ok2 = match(SEMICOLON);
-            return ok1 && ok2;
+            return ok2;
         }
         else
         {
@@ -325,31 +435,38 @@ int statement(void)
     }
     else if (lookahead->tag == WRITE)
     {
-        match(WRITE);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(WRITE))
+            return false;
         if (lookahead->tag == STRING)
         {
             strcpy(string_value, lookahead->lexema);
             // TODO: verificar se o valor da constante ja foi incluida na tabela de simbolos
             gen_string = sym_string_declare(string_value);
-            match(STRING);
-            if (gen_string != NULL)
-            {
-                strcpy(lexeme_of_id, gen_string->name);
-                gen_write(lexeme_of_id, STRING);
-                match(SEMICOLON);
-                return true;
-            }
+            // @zago-jp interrompe a regra se o reconhecimento falhar.
+            if (!match(STRING))
+                return false;
+            // @zago-jp propaga falha da tabela ou do terminador antes da escrita.
+            if (gen_string == NULL || !match(SEMICOLON))
+                return false;
+            strcpy(lexeme_of_id, gen_string->name);
+            gen_write(lexeme_of_id, STRING);
+            return true;
         }
         else if (lookahead->tag == ID)
         { // Verifica se uso de funcao ou variavel
             strcpy(lexeme_of_id, lookahead->lexema);
-            match(ID);
+            // @zago-jp interrompe a regra se o reconhecimento falhar.
+            if (!match(ID))
+                return false;
             search_symbol = sym_find(lexeme_of_id, &global_symbol_table_variables);
             if (search_symbol != NULL)
             {
                 type = search_symbol->type;
                 gen_write(lexeme_of_id, type);
-                match(SEMICOLON);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(SEMICOLON))
+                    return false;
                 return true;
             }
             else
@@ -366,15 +483,20 @@ int statement(void)
         gen_label_name(label_else);
         gen_label_name(label_end);
 
-        match(IF);
-        match(OPEN_PAR);
-        B(); // Expressao booleana
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(IF) || !match(OPEN_PAR))
+            return false;
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!B()) // Expressao booleana
+            return false;
         gen_cond_jump(label_else);
-        match(CLOSE_PAR);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(CLOSE_PAR))
+            return false;
 
-        match(BEGIN);
-        statements();
-        match(END);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(BEGIN) || !statements() || !match(END))
+            return false;
 
         gen_incond_jump(label_end);
         gen_label(label_else);
@@ -382,10 +504,12 @@ int statement(void)
         // Verifica se ocorre um ELSE
         if (lookahead->tag == ELSE)
         {
-            match(ELSE);
-            match(BEGIN);
-            statements();
-            match(END);
+            // @zago-jp interrompe a regra se o reconhecimento falhar.
+            if (!match(ELSE) || !match(BEGIN))
+                return false;
+            // @zago-jp interrompe a regra se o reconhecimento falhar.
+            if (!statements() || !match(END))
+                return false;
         }
         gen_label(label_end);
         return true;
@@ -397,15 +521,20 @@ int statement(void)
         gen_label_name(label_begin);
         gen_label_name(label_end);
 
-        match(WHILE);
-        match(OPEN_PAR);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(WHILE) || !match(OPEN_PAR))
+            return false;
         gen_label(label_begin);
-        B(); // Expressao booleana
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!B()) // Expressao booleana
+            return false;
         gen_cond_jump(label_end);
-        match(CLOSE_PAR);
-        match(BEGIN);
-        statements();
-        match(END);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(CLOSE_PAR) || !match(BEGIN))
+            return false;
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!statements() || !match(END))
+            return false;
         gen_incond_jump(label_begin);
         gen_label(label_end);
         return true;
@@ -422,7 +551,9 @@ int statement(void)
         // TODO:
         // Verifica se a variavel ID está na TS
         strcpy(id_name, lookahead->lexema);
-        match(ID);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(ID))
+            return false;
         if (lookahead->tag == ASSIGN)
         {
 
@@ -431,7 +562,9 @@ int statement(void)
             {
                 // Se sim, confirma se o proximo token é ASSIGN
 
-                ok1 = match(ASSIGN);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(ASSIGN))
+                    return false;
                 type = search_symbol->type;
                 // Se sim, verifica se o proximo token é INT, FLOAT, CHAR ou STRING
                 if (lookahead->tag == NUM_INT)
@@ -441,7 +574,9 @@ int statement(void)
                     {
                         //     atribui o valor para a variavel na TS
                         search_symbol->value = lookahead->lexema;
-                        match(NUM_INT);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(NUM_INT))
+                            return false;
                         ok2 = match(SEMICOLON);
                     }
                     else
@@ -450,7 +585,7 @@ int statement(void)
                         printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
                         return false;
                     }
-                    return ok1 && ok2;
+                    return ok2;
                 }
                 else if (lookahead->tag == NUM_FLOAT)
                 {
@@ -459,7 +594,9 @@ int statement(void)
                     {
                         //     atribui o valor para a variavel na TS
                         search_symbol->value = lookahead->lexema;
-                        match(NUM_FLOAT);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(NUM_FLOAT))
+                            return false;
                         ok2 = match(SEMICOLON);
                     }
                     else
@@ -468,7 +605,7 @@ int statement(void)
                         printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
                         return false;
                     }
-                    return ok1 && ok2;
+                    return ok2;
                 }
                 else if (lookahead->tag == STRING || lookahead->tag == CHAR)
                 {
@@ -477,8 +614,13 @@ int statement(void)
                         //     atribui o valor para a variavel na TS
                         strcpy(string_value, lookahead->lexema);
                         gen_string = sym_string_declare(string_value);
+                        // @zago-jp verifica a insercao antes de acessar o valor.
+                        if (gen_string == NULL)
+                            return false;
                         search_symbol->value = gen_string->value;
-                        match(type);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(type))
+                            return false;
                         ok2 = match(SEMICOLON);
                         // se tudo deu certo, retorna verdadeiro
                     }
@@ -488,7 +630,7 @@ int statement(void)
                         printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
                         return false;
                     }
-                    return ok1 && ok2;
+                    return ok2;
                 }
                 else
                 {
@@ -511,7 +653,9 @@ int statement(void)
             function = sym_func_find(id_name);
             if (function != NULL)
             {
-                match(OPEN_PAR);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(OPEN_PAR))
+                    return false;
                 // Monta lista de parametros
                 type_token params[MAX_PARAMS];
                 int cont_params;
@@ -519,6 +663,18 @@ int statement(void)
 
                 while (lookahead->tag != CLOSE_PAR)
                 {
+                    // @zago-jp rejeita tokens inesperados antes de indexar o argumentp
+                    if (lookahead->tag != ID && lookahead->tag != NUM_INT && lookahead->tag != NUM_FLOAT &&
+                        lookahead->tag != CHAR && lookahead->tag != STRING)
+                    {
+                        printf("[ERRO] Esperado argumento ou ')' na chamada.\n");
+                        return false;
+                    }
+                    if (cont_params >= function->n_params)
+                    {
+                        printf("A função espera %d argumentos mas esta recebendo mais do que o esperado.\n ", function->n_params);
+                        return false;
+                    }
                     if (lookahead->tag == ID)
                     {
                         type_symbol_table_entry *search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
@@ -575,16 +731,15 @@ int statement(void)
                     else if (lookahead->tag == CHAR || lookahead->tag == STRING)
                     {
                         params[cont_params].tag = lookahead->tag;
-                        sym_string_declare(lookahead->lexema); // declara a string na tabela de strings e gera o codigo
+                        // @zago-jp propaga falha de insercao na tabela.
+                        if (sym_string_declare(lookahead->lexema) == NULL) // declara a string na tabela de strings e gera o codigo
+                            return false;
                         strcpy(params[cont_params].lexema, lookahead->lexema);
                         cont_params++;
                     }
-                    match(lookahead->tag);
-                    if (cont_params > function->n_params)
-                    {
-                        printf("A função espera %d argumentos mas esta recebendo mais do que o esperado.\n ", function->n_params);
+                    // @zago-jp interrompe a regra se o reconhecimento falhar.
+                    if (!match(lookahead->tag))
                         return false;
-                    }
                     if (params[(cont_params - 1)].tag != function->params[(cont_params - 1)].type)
                     {
                         printf("[ERRO] TIPO DE ARGUMENTO INVALIDO PARA FUNÇÂO DECLARADA. ESPERADO: %d, PROCESSADO: %d\n", function->params[(cont_params - 1)].type, params[(cont_params - 1)].tag);
@@ -592,7 +747,9 @@ int statement(void)
                     }
                     if (lookahead->tag == COMMA)
                     {
-                        match(COMMA);
+                        // @zago-jp interrompe a regra se o reconhecimento falhar.
+                        if (!match(COMMA))
+                            return false;
                     }
                 }
                 if (cont_params != function->n_params)
@@ -600,8 +757,9 @@ int statement(void)
                     printf("Quantidade de Parametros/argumentos incorreto. Esperado: %d, Processado: %d\n", function->n_params, cont_params);
                     return false;
                 }
-                match(CLOSE_PAR);
-                match(SEMICOLON);
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                if (!match(CLOSE_PAR) || !match(SEMICOLON))
+                    return false;
                 gen_jal_label_name(function->label); // chama a geração de codigo jal para a função chamada
                 return true;
                 // TODO: Verifica se lista de parametros eh compativel com declaracao
@@ -624,6 +782,9 @@ int statement(void)
                lookahead->lexema);
         return false;
     }
+    // @zago-jp WRITE sem operando ou ID sem atribuicao/chamada.
+    printf("[ERRO] Comando incompleto junto a '%s'.\n", lookahead->lexema);
+    return false;
 }
 
 /**
@@ -631,17 +792,20 @@ int statement(void)
  *        no padrao 'id op_rel expr'
  *
  */
-////// TODO
 int B()
 {
     int operator;
     char lexema_of_id[MAX_CHAR];
     strcpy(lexema_of_id, lookahead->lexema);
-    match(ID);
+    // @zago-jp interrompe a regra se o reconhecimento falhar.
+    if (!match(ID))
+        return false;
     // gen_id(lexema_of_id);
     if (boolOperator(&operator))
     {
-        E();
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!E())
+            return false;
         gen_bool(operator);
         return true;
     }
@@ -665,7 +829,9 @@ int boolOperator(int *operator)
         lookahead_tag == GE)
     {
         *operator = lookahead_tag;
-        match(lookahead_tag);
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match(lookahead_tag))
+            return false;
         return true;
     }
     else
@@ -691,23 +857,25 @@ int ER()
 {
     if (lookahead->tag == '+')
     {
-        int b1, b2;
-        match('+');
-        b1 = T();
+        // @zago-jpinterrompe a regra se o reconhecimento falhar.
+        if (!match('+'))
+            return false;
+        // @zago-jp exige o operando antes de emitir a operacao.
+        if (!T())
+            return false;
         genAdd();
-        if (b1)
-            b2 = ER();
-        return b1 && b2;
+        return ER();
     }
     else if (lookahead->tag == '-')
     {
-        int b1, b2;
-        match('-');
-        b1 = T();
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match('-'))
+            return false;
+        // @zago-jp exige o operando antes de emitir a operacao.
+        if (!T())
+            return false;
         genSub();
-        if (b1)
-            b2 = ER();
-        return b1 && b2;
+        return ER();
         // } else if (lookahead -> tag == ')') {
         //     return true;
         // } else if (lookahead -> tag == ENDTOKEN) {
@@ -724,6 +892,8 @@ int ER()
     }
     else
     {
+        // @zago-jp informa o ponto de falha da expressao.
+        printf("[ERRO] Expressao invalida junto a '%s'.\n", lookahead->lexema);
         return false;
     }
 }
@@ -741,23 +911,25 @@ int TR()
 {
     if (lookahead->tag == '*')
     {
-        int b1, b2;
-        match('*');
-        b1 = F();
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match('*'))
+            return false;
+        // @zago-jp exige o operando antes de emitir a operacao.
+        if (!F())
+            return false;
         genMult();
-        if (b1)
-            b2 = TR();
-        return b1 && b2;
+        return TR();
     }
     else if (lookahead->tag == '/')
     {
-        int b1, b2;
-        match('/');
-        b1 = F();
+        // @zago-jp interrompe a regra se o reconhecimento falhar.
+        if (!match('/'))
+            return false;
+        // @zago-jp exige o operando antes de emitir a operacao.
+        if (!F())
+            return false;
         genDiv();
-        if (b1)
-            b2 = TR();
-        return b1 && b2;
+        return TR();
     }
     else if (lookahead->tag == ')')
     {
@@ -777,6 +949,8 @@ int TR()
     }
     else
     {
+        //@zago-jp  informa o ponto de falha 
+        printf("[ERRO] Expressao invalida junto a '%s'.\n", lookahead->lexema);
         return false;
     }
 }
@@ -786,7 +960,9 @@ int F()
     if (lookahead->tag == '(')
     {
         int b1, b2;
-        match('(');
+        // @zago-jpinterrompe a regra se falhar,
+        if (!match('('))
+            return false;
         b1 = E();
         if (b1)
             b2 = match(')');
@@ -798,11 +974,16 @@ int F()
         char lexema[MAX_TOKEN];
         strcpy(lexema, lookahead->lexema);
         b1 = match(num); // utiliza-se da gambiarra aqui.
+        // @zago-jp evita emitir codigo depois de uma falha lexica.
+        if (!b1)
+            return false;
         genNum(lexema);
         return b1;
     }
     else
     {
+        // @zago-jp: informa o ponto de falha da expressa
+        printf("[ERRO] Expressao invalida junto a '%s'.\n", lookahead->lexema);
         return false;
     }
 }
@@ -830,28 +1011,65 @@ int main(int argc, char *argv[])
     {
         printf("[ERRO]\n\tÉ necessário informar um arquivo de entrada (código) "
                "como parâmetro.\n\n");
+
         exit(EXIT_FAILURE);
+    }
+
+    // protege o buffer do nome do arquivo.
+    int tamanho = snprintf(
+        output_file_name,
+        MAX_CHAR,
+        "%s.asm",
+        argv[1]
+    );
+
+    if (tamanho < 0 || tamanho >= MAX_CHAR)
+    {
+        printf("[ERRO] Nome do arquivo de saida muito grande.\n");
+        return EXIT_FAILURE;
     }
 
     initLex(argv[1]);       // Carrega codigo
     lookahead = getToken(); // Inicializacao do lookahead
 
-    strcpy(output_file_name, argv[1]);
-    strcat(output_file_name, ".asm");
     output_file = fopen(output_file_name, "w+");
+
+    // verifica se o arquivo foi aberto.
+    if (output_file == NULL)
+    {
+        printf("[ERRO] Nao foi possivel criar o arquivo Assembly.\n");
+        return EXIT_FAILURE;
+    }
 
     sucess = program(); // Chamada da derivacao/funcao inicial da gramatica
 
+    // verifica erros de escrita e fecha o arquivo.
+    // @zago-jp: preserva o erro de escrita e verifica a descarga no fechamento.
+    int erro_escrita = ferror(output_file);
+    if (fclose(output_file) == EOF || erro_escrita)
+    {
+        printf("[ERRO] Falha na escrita do arquivo Assembly.\n");
+        sucess = false;
+    }
+
+    // interrompe a compilacao em caso de erro.
     if (sucess != true)
     {
         printf("\t[ERRO] FALHA NA COMPILACAO DO PROGRAMA\n\n");
+
+        // Remove o Assembly incompleto.
+        if (remove(output_file_name) != 0)
+            printf("[ERRO] Nao foi possivel remover o Assembly.\n");
+
+        return EXIT_FAILURE;
     }
     else
     {
         printSTString();
         printSTVariables(&global_symbol_table_variables);
         printSTFunc();
-        fclose(output_file);
     }
-    return 1;
+
+    // indica compilacao bem-sucedida.
+    return EXIT_SUCCESS;
 }
