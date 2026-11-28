@@ -9,3 +9,5 @@ Execute `python3 /projeto/auditoria/regressao.py` no contêiner criado por inici
 GCC -O1 sinalizou b2 possivelmente não inicializada em E, T e F. O curto-circuito impede a leitura no caminho de falha. Revisão prevista em A04.
 
 Etapa 1 — inteiros de 64 bits com sinal (largura não prescrita). Testados os seis operadores com extremos, igualdade, variáveis e RSP. Fatores float rejeitados em expressões inteiras.
+
+Etapa 2 — atribuições inteiras geram armazenamento em memória. Testes observam oito bytes assinados e verificam RSP, precedência, associatividade e rejeições.

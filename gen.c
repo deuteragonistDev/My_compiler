@@ -18,6 +18,13 @@ char output_file_name[MAX_CHAR];
 FILE *output_file;
 
 // NOVA ALTERACAO [A05] [R.1]: empilha o valor de 64 bits da variavel.
+void gen_assign(char *name)
+{
+    // NOVA ALTERACAO [A01] [2.2, R.1]: transfere o topo da pilha para a variavel.
+    fprintf(output_file,"pop rax\nmov [rel %s], rax\n",name);
+}
+
+// NOVA ALTERACAO [A05] [R.1]: carrega o operando.
 void gen_id(char *name)
 {
     fprintf(output_file, "mov rax, [rel %s]\npush rax\n", name);

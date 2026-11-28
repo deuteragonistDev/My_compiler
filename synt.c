@@ -13,6 +13,8 @@
 #include "struct_compiler.h"
 #include "symbols.h"
 #include <stdint.h>
+// NOVA ALTERACAO [A01] [2.2]: valida o intervalo dos literais decimais.
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -567,26 +569,18 @@ int statement(void)
                     return false;
                 type = search_symbol->type;
                 // Se sim, verifica se o proximo token é INT, FLOAT, CHAR ou STRING
-                if (lookahead->tag == NUM_INT)
-                {
-                    //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-                    if (type == INT)
-                    {
-                        //     atribui o valor para a variavel na TS
-                        search_symbol->value = lookahead->lexema;
-                        // @zago-jp interrompe a regra se o reconhecimento falhar.
-                        if (!match(NUM_INT))
-                            return false;
-                        ok2 = match(SEMICOLON);
-                    }
-                    else
-                    {
-                        // Se nao, gera erro e retorna falso
-                        printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
+                // NOVA ALTERACAO [A01] [2.2, R.1]: verifica a expressao antes de armazenar.
+                if (type == INT) {
+                    if (!E() || !match(SEMICOLON))
                         return false;
-                    }
-                    return ok2;
+                    gen_assign(id_name);
+                    return true;
                 }
+                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
+                //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
+                //     atribui o valor para a variavel na TS
+                // @zago-jp interrompe a regra se o reconhecimento falhar.
+                // Se nao, gera erro e retorna falso
                 else if (lookahead->tag == NUM_FLOAT)
                 {
                     //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
@@ -897,7 +891,7 @@ int ER()
         //     return true;
         // OU PODEMOS FAZER EM UM UNICO ELSE IF.
     }
-    else if (lookahead->tag == ')' || lookahead->tag == '*' || lookahead->tag == '/' || lookahead->tag == ENDTOKEN)
+    else if (lookahead->tag == SEMICOLON || lookahead->tag == ')' || lookahead->tag == '*' || lookahead->tag == '/' || lookahead->tag == ENDTOKEN)
     {
         return true;
     }
@@ -942,7 +936,8 @@ int TR()
         genDiv();
         return TR();
     }
-    else if (lookahead->tag == ')')
+    // NOVA ALTERACAO [A01] [2.2]: o chamador consome o delimitador da expressao.
+    else if (lookahead->tag == ')' || lookahead->tag == SEMICOLON)
     {
         return true;
     }
@@ -987,6 +982,14 @@ int F()
         int b1, num = lookahead->tag; // num é uma gambiarra pois serve para aceitar tanto float quanto int, assim ele só pula o numero
         char lexema[MAX_TOKEN];
         strcpy(lexema, lookahead->lexema);
+        // NOVA ALTERACAO [A01] [2.2]: rejeita overflow e tokens numericos sem digitos.
+        char *fim;
+        errno = 0;
+        strtoll(lexema, &fim, 10);
+        if (errno == ERANGE || fim == lexema || *fim != '\0') {
+            printf("[ERRO] Literal inteiro invalido: %s\n", lexema);
+            return false;
+        }
         b1 = match(num); // utiliza-se da gambiarra aqui.
         // @zago-jp evita emitir codigo depois de uma falha lexica.
         if (!b1)

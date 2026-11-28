@@ -147,3 +147,15 @@ for mode,extra in [('normal',[]),('san',['-fsanitize=address,undefined','-fno-om
    assemble('obs.asm',True); run('./p',rc=int(predicado(x,y)))
  for cond in ['z < 1','x < z','x < 1.2']:
   compile_src(f'int x; begin if ({cond}) begin end end',1)
+
+ # NOVA ALTERACAO [A01] [2.2]: observa memoria final e equilibrio da pilha sem depender de WRITE.
+ def observa(corpo,valor):
+  a,_=compile_src('int a; int b; int c; begin '+corpo+' end')
+  a=a.replace('_start:', '_start:\nmov r12,rsp').replace('mov rax, 60','cmp rsp,r12\njne erro\nmov eax,1\nmov edi,1\nlea rsi,[rel a]\nmov edx,8\nsyscall\nmov rax, 60')
+  P('obs.asm').write_text(a+'\nsection .text\nerro: ud2\n')
+  assemble('obs.asm',True)
+  assert struct.unpack('<q',run('./p'))==(valor,)
+ for expr,valor in [('5',5),('1+2',3),('2+3*4',14),('(2+3)*4',20),('10-3-2',5),('20/5/2',2),('3-10',-7),('b',4),('b+2',6),('a+1',1)]:
+  observa('b=4; a='+expr+';',valor)
+ for cmd in ['z=1;','a=z;','a=1+;','a=(1;','a=1','a=1.5;','a=9223372036854775808;']:
+  compile_src('int a; begin '+cmd+' end',1)

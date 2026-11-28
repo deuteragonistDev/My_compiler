@@ -20,6 +20,8 @@
 // Prototipos
 // NOVA ALTERACAO [A05] [R.1]: carrega um inteiro da memoria.
 void gen_id(char *name);
+// NOVA ALTERACAO [A01] [2.2, R.1]: guarda o resultado da expressao.
+void gen_assign(char *name);
 void genAdd();
 void genSub();
 void genMult();
