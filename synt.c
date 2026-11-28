@@ -705,6 +705,7 @@ static int operando_inteiro(void)
 int B()
 {
     int operator;
+    // @zago-jp interrompe a regra se o reconhecimento falhar.
     if (!operando_inteiro())
         return false;
     // gen_id(lexema_of_id);

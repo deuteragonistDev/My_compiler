@@ -21,14 +21,12 @@ FILE *output_file;
 // NOVA ALTERACAO [EXTRA-LABEL]: prefixo exclusivo dos dados nomeados pelo usuario.
 #define VAR_ASM "__var_"
 
-// NOVA ALTERACAO [A05] [R.1]: empilha o valor de 64 bits da variavel.
 void gen_assign(char *name)
 {
     // NOVA ALTERACAO [A01] [2.2, R.1]: transfere o topo da pilha para a variavel.
     fprintf(output_file,"pop rax\nmov [rel " VAR_ASM "%s], rax\n",name);
 }
 
-// NOVA ALTERACAO [A05] [R.1]: carrega o operando.
 // NOVA ALTERACAO [ARGUMENTOS] [2.5]: copia a string ate NUL entre RSI e RDI.
 static void copia_string(void)
 {
@@ -57,6 +55,7 @@ void gen_copia(char *destino, char *origem, int tipo, int tag)
     }
 }
 
+// NOVA ALTERACAO [A05] [R.1]: empilha o valor de 64 bits da variavel.
 void gen_id(char *name)
 {
     fprintf(output_file, "mov rax, [rel " VAR_ASM "%s]\npush rax\n", name);
@@ -444,7 +443,7 @@ void gen_write(char *lexeme_of_id, int type)
     /*
     //Codigo antigo, demanda estudo para ser usado com o liker GCC no Linux
     fprintf(output_file, "mov rdi, fmtstr0\n");
-    fprintf(output_file, "mov rsi, [rel " VAR_ASM "%s]\n", lexeme_of_id);
+    fprintf(output_file, "mov rsi, [rel %s]\n", lexeme_of_id);
     fprintf(output_file, "mov rax, 0\n");
     fprintf(output_file, "call printf\n");
     */
