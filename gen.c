@@ -177,9 +177,10 @@ void gen_epilog_code(void)
 {
     // fprintf(output_file, "\nret\n");
     fprintf(output_file, "\n;encerra programa\n");
-    fprintf(output_file, "mov ebx,0\n");
-    fprintf(output_file, "mov eax,1\n");
-    fprintf(output_file, "int 0x80\n");
+    // NOVA ALTERACAO: encerra o processo com status zero pela syscall exit do Linux x86-64.
+    fprintf(output_file, "mov rax, 60\n");
+    fprintf(output_file, "xor rdi, rdi\n");
+    fprintf(output_file, "syscall\n");
 }
 
 /**
@@ -309,11 +310,13 @@ void gen_bool_label_name(char *name)
 }
 
 void gen_jal_label_name(char *name){
-    fprintf(output_file, "jal %s\n", name);
+    // NOVA ALTERACAO: a funcao de nome legado emite call para o label do procedimento.
+    fprintf(output_file, "call %s\n", name);
 }
 
 void gen_jr_ra(void){
-    fprintf(output_file, "jr ra\n");
+    // NOVA ALTERACAO: a funcao de nome legado emite ret para retornar ao chamador x86-64.
+    fprintf(output_file, "ret\n");
 }
 
 
