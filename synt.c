@@ -159,19 +159,6 @@ int func_code(void)
     f->implemented = true;
     return true;
 }
-
-// NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-//ALGO QUE REPRESENTE O CODIGO ACHO QUE STATEMENTS
-// @zago-jp interrompe a regra se o reconhecimento falhar.
-// @zago-jp interrompe a regra se o reconhecimento falhar.
 /**
  * @brief Regra de derivacao para declaracoes
  */
@@ -533,11 +520,6 @@ int statement(void)
                     gen_assign(id_name);
                     return true;
                 }
-                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
-                //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-                //     atribui o valor para a variavel na TS
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                // Se nao, gera erro e retorna falso
                 // NOVA ALTERACAO [A01] [R.1]: valores tipados residem na memoria do programa.
                 int tag = lookahead->tag;
                 char origem[MAX_CHAR];
@@ -560,25 +542,12 @@ int statement(void)
                     gen_copia(id_name, gen_string->name, type, tag);
                 } else gen_copia(id_name, origem, type, tag);
                 return true;
-                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
-                //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-                //     atribui o valor para a variavel na TS
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                // Se nao, gera erro e retorna falso
-                //     atribui o valor para a variavel na TS
-                // @zago-jp verifica a insercao antes de acessar o valor.
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                // se tudo deu certo, retorna verdadeiro
-                // Se nao, gera erro e retorna falso
             }
             else
             {
                 printf("[ERRO] VARIAVEL NÃO DECLARADA: %s\n", id_name);
                 return false;
             }
-
-            // ESTA SEÇÂO ESTA MOVIDA À GAMBIARRAS!! NADA AQUI DEVE SER MOVIDO UMA LINHA
-            // este aqui deve ser o gosto de dev que pega sistema legado
         }
         else if (lookahead->tag == OPEN_PAR)
         {
@@ -647,18 +616,9 @@ int statement(void)
                 for (int i = quantidade - 1; i >= 0; i--)
                     gen_parametro(function->params[i].name, function->params[i].type);
                 function->called = true;
-                // NOVA ALTERACAO [HISTORICO]: anotacoes da implementacao anterior.
-                // @zago-jp rejeita tokens inesperados antes de indexar o argumentp
-                // para facilitar a comparação depois
-                // para facilitar a comparação depois
-                // @zago-jp propaga falha de insercao na tabela.
-                // declara a string na tabela de strings e gera o codigo
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
-                // @zago-jp interrompe a regra se o reconhecimento falhar.
+
                 gen_jal_label_name(function->label); // chama a geração de codigo jal para a função chamada
                 return true;
-                // TODO: Verifica se lista de parametros eh compativel com declaracao
             }
             else
             {
