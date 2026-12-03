@@ -1,0 +1,81 @@
+
+# Arquivos objeto
+*.o
+*.obj
+
+# Executáveis e bibliotecas
+compiler
+*.exe
+*.out
+*.app
+*.a
+*.so
+*.dll
+
+# Atalhos do Windows
+*.lnk
+
+# Arquivos assembly gerados pelo compilador
+*.cc.asm
+
+# Arquivos temporários / backups
+*~
+*.swp
+*.bak
+*.tmp
+*.temp
+*.log
+
+# Diretórios de build
+build/
+bin/
+obj/
+Debug/
+Release/
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Arquivos de depuração
+*.core
+core
+core.*
+*.dmp
+
+# Python - scripts de auditoria
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Relatórios gerados pela auditoria
+/RELATORIO_AUDITORIA*.md
+/checklist_compilador_parte_2.md
+checklist_compilador_parte_2.md
+.checklist_compilador_parte_2.md
+
+# Resultados temporários de testes
+/auditoria/logs/
+/auditoria/resultados/
+/auditoria/tmp/
+
+# Configurações pessoais do Codex
+.codex/auth.json
+.codex/sessions/
+.codex/history.jsonl
+.codex/log/
+.codex/config.local.toml
+AGENTS.override.md
+
+# Variáveis de ambiente e credenciais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Configurações locais de IDE
+.vscode/
+.idea/
