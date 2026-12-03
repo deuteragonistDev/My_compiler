@@ -26,9 +26,10 @@
  *      declarations-> declaration declarations | [vazio]
  *      declaration -> int id;
  *      statements --> statement statements | [vazio]
- *      statement  --> read_stmt | write_stmt | if_stmt | if_else_stmt | while_stmt | assign_stmt
+ *      statement  --> read_stmt | write_stmt | return_stmt | if_stmt | if_else_stmt | while_stmt | assign_stmt
  *      read_stmt  --> read id;
  *      write_stmt --> write id;
+ *      return_stmt --> return E;   (id em E: procurado na TSL da funcao em analise e, se ausente, na TSG)
  *      if_stmt    --> if '(' rel_expr ')' begin statements end [ else begin statements end  ]  (ideal, ainda por fazer)
  *      if_stmt    --> if '(' E ')' begin statements end [ else begin statements end ] (implementado)
  *      assign_stmt -> id '=' E;
@@ -41,9 +42,9 @@
 int match(int token_tag);
 int program(void);
 int func_code(void);
-int declarations(void);
+int declarations(type_symbol_table_variables*);
 int statements(void);
-int declaration(void);
+int declaration(type_symbol_table_variables*);
 int statement(void);
 
 int B(void);
