@@ -50,13 +50,14 @@
 #define CHAR 267
 #define BEGIN 268 // ok
 #define END 269   // ok
+#define RETURN 270
 
 // Operadores
 #define ASSIGN '='
-#define EQUAL 270 // ==
-#define NE 271    // !=
-#define GE 272    // >=
-#define LE 273    // <=
+#define EQUAL 271 // ==
+#define NE 272    // !=
+#define GE 273    // >=
+#define LE 274    // <=
 #define GT '>'
 #define LT '<'
 
