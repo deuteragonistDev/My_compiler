@@ -32,6 +32,7 @@ type_token key_words[] = {
 	{STRING, "string", 0},
 	{CHAR, "char", 0},
 	{BEGIN, "begin", 0},
+	{RETURN, "return", 0},
 	{END, "end", 0},
 	{EQUAL, "==", 0},
 	{NE, "!=", 0},
