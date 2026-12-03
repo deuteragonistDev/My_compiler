@@ -37,6 +37,7 @@ int soma(int x, int y)
 begin
     x = 30;
     write x;
+    return x;
 end
 
 int exibir(string msg, char nota)
