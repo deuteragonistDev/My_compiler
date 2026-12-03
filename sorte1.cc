@@ -1,6 +1,7 @@
 int valor;
 float taxa;
 string curso;
+int x;
 char conceito;
 int somaletra;
 int soma(int x, int y);
@@ -13,6 +14,7 @@ begin
     curso = "Computacao";
     conceito = 'A';
     somaletra = 10 + 10;
+    x = 10;
 
     if (valor == 10)
     begin
