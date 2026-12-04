@@ -80,7 +80,7 @@ static int is_type_token(int tag)
 
 /* Busca primeiro na TSL para permitir que locais e parâmetros ocultem globais
  * (Parte 2, escopo). Se ausente, consulta a TSG. O índice local é entregue a
- * gen_frame_offset; gen_address transforma o deslocamento em endereço somente
+ * gen_frame_offset; address transforma o deslocamento em endereço somente
  * na emissão. Todos os usos compartilham essa resolução para evitar divergências. */
 static type_symbol_table_entry *resolve_variable(char *name, int *offset)
 {
@@ -574,8 +574,9 @@ int statement(void)
 		}
 	}
 	/* A Parte 2 exige retorno compatível com a função. E fornece valor e tipo;
-	 * gen_return entrega o valor em RAX ou na reserva string do chamador. O salto
-	 * a return_label evita executar comandos seguintes e centraliza leave/ret. */
+	 * gen_return entrega o valor em $v0 ou na reserva string do chamador. O salto
+	 * a return_label evita executar comandos seguintes e centraliza a restauração
+	 * de $sp, $fp e $ra. */
 	else if (lookahead->tag == RETURN)
 	{
 		// Ramo proprio para o comando 'return expressao;':
@@ -803,18 +804,40 @@ int E()
 }
 
 /* Conserva o tipo esquerdo enquanto T processa o direito; só emite a operação
- * após validar ambos. Emitir antes da recursão acumula soma e subtração pela esquerda. */
+ * após validar ambos: emitir com produção inválida consumiria operandos ausentes.
+ * Emitir antes da recursão acumula soma e subtração pela esquerda. */
 int ER()
 {
-	int oper = lookahead->tag;
-	if (oper != '+' && oper != '-')
+	if (lookahead->tag == '+')
+	{
+		int b1, b2;
+		int left = expression_type;
+		match('+');
+		b1 = T();
+		if (!b1 || !arithmetic_types(left, expression_type, '+'))
+			return false;
+		gen_arithmetic('+', left);
+		b2 = ER();
+		return b1 && b2;
+	}
+	else if (lookahead->tag == '-')
+	{
+		int b1, b2;
+		int left = expression_type;
+		match('-');
+		b1 = T();
+		if (!b1 || !arithmetic_types(left, expression_type, '-'))
+			return false;
+		gen_arithmetic('-', left);
+		b2 = ER();
+		return b1 && b2;
+	}
+	else
+	{
+		/* A produção chamadora valida o delimitador: também pode ser vírgula
+		 * entre argumentos, não apenas os terminadores previstos na main. */
 		return true;
-	int left = expression_type;
-	match(oper);
-	if (!T() || !arithmetic_types(left, expression_type, oper))
-		return false;
-	gen_arithmetic(oper, left);
-	return ER();
+	}
 }
 
 int T()
@@ -827,18 +850,40 @@ int T()
 }
 
 /* Aplica a validação de ER a produtos e divisões, trabalhando com F para
- * manter a precedência sobre soma e subtração. */
+ * manter a precedência sobre soma e subtração. Como em ER, a emissão só ocorre
+ * após reconhecer e validar o operando direito. */
 int TR()
 {
-	int oper = lookahead->tag;
-	if (oper != '*' && oper != '/')
+	if (lookahead->tag == '*')
+	{
+		int b1, b2;
+		int left = expression_type;
+		match('*');
+		b1 = F();
+		if (!b1 || !arithmetic_types(left, expression_type, '*'))
+			return false;
+		gen_arithmetic('*', left);
+		b2 = TR();
+		return b1 && b2;
+	}
+	else if (lookahead->tag == '/')
+	{
+		int b1, b2;
+		int left = expression_type;
+		match('/');
+		b1 = F();
+		if (!b1 || !arithmetic_types(left, expression_type, '/'))
+			return false;
+		gen_arithmetic('/', left);
+		b2 = TR();
+		return b1 && b2;
+	}
+	else
+	{
+		/* A produção chamadora valida o delimitador: também pode ser vírgula
+		 * entre argumentos, não apenas os terminadores previstos na main. */
 		return true;
-	int left = expression_type;
-	match(oper);
-	if (!F() || !arithmetic_types(left, expression_type, oper))
-		return false;
-	gen_arithmetic(oper, left);
-	return TR();
+	}
 }
 
 /* Cada fator empilha um valor e informa expression_type. O lexema distingue

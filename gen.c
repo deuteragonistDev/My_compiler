@@ -31,7 +31,10 @@ static int slot_bytes(int type);
 static int arguments_size(const type_symbol_table_func_entry *function);
 static void gen_bool_label_name(char *name);
 
-/* Gera codigo de montagem para SOMA. O topo contem o operando direito. */
+/**
+ * @brief Funcao que gera codigo de montagem para SOMA
+ *
+ */
 static void genAdd(int type)
 {
     fprintf(output_file, "lw $t1, 0($sp)\n");
@@ -51,7 +54,10 @@ static void genAdd(int type)
     push_t0();
 }
 
-/* Gera codigo de montagem para SUBTRACAO. O topo contem o operando direito. */
+/**
+ * @brief Funcao que gera codigo de montagem para SUBTRACAO
+ *
+ */
 static void genSub(int type)
 {
     fprintf(output_file, "lw $t1, 0($sp)\n");
@@ -71,7 +77,10 @@ static void genSub(int type)
     push_t0();
 }
 
-/* Gera codigo de montagem para MULTIPLICACAO. O topo contem o operando direito. */
+/**
+ * @brief Funcao que gera codigo de montagem para MULTIPLICACAO
+ *
+ */
 static void genMult(int type)
 {
     fprintf(output_file, "lw $t1, 0($sp)\n");
@@ -92,7 +101,10 @@ static void genMult(int type)
     push_t0();
 }
 
-/* Gera codigo de montagem para DIVISAO. O topo contem o operando direito. */
+/**
+ * @brief Funcao que gera codigo de montagem para DIVISAO
+ *
+ */
 static void genDiv(int type)
 {
     fprintf(output_file, "lw $t1, 0($sp)\n");
@@ -146,18 +158,25 @@ void gen_data_section(void)
 {
     int i, n;
     fprintf(output_file, "\n.data\n");
+    /* O buffer de read char é próprio das syscalls MIPS; não usa o runtime C. */
     fprintf(output_file, "__io_line: .space %d\n", MAX_STRINGSZ);
+    // processa cada simbolo da tabela e gera um ponteiro para cada variavel na memoria
+    /* Mantém armazenamento zerado por tipo, não os bytes de "%d" ou "%lf".
+     * O alinhamento de quatro bytes é necessário para lw, sw e a FPU MIPS. */
     n = global_symbol_table_variables.n_variables;
     for (i = 0; i < n; i++)
     {
-        type_symbol_table_entry *var = &global_symbol_table_variables.variable[i];
-        if (var->type == INT || var->type == FLOAT)
+        if (global_symbol_table_variables.variable[i].type == INT ||
+            global_symbol_table_variables.variable[i].type == FLOAT)
             fprintf(output_file, ".align 2\n");
-        fprintf(output_file, "__var_%s: ", var->name);
-        switch (var->type)
+        fprintf(output_file, "__var_%s: ", global_symbol_table_variables.variable[i].name);
+        switch (global_symbol_table_variables.variable[i].type)
         {
         case INT:
             fprintf(output_file, ".word 0\n");
+            break;
+        case STRING:
+            fprintf(output_file, ".space %d\n", MAX_STRINGSZ);
             break;
         case FLOAT:
             fprintf(output_file, ".float 0.0\n");
@@ -165,12 +184,12 @@ void gen_data_section(void)
         case CHAR:
             fprintf(output_file, ".byte 0\n");
             break;
-        case STRING:
-            fprintf(output_file, ".space %d\n", MAX_STRINGSZ);
-            break;
         }
     }
 
+    // processa cada simbolo da tabela de strings
+    /* Bytes numéricos preservam aspas e barras sem depender de escapes do simulador;
+     * o bloco completo é necessário às cópias por valor de argumentos e retornos. */
     n = symbol_table_string.n_strings;
     for (i = 0; i < n; i++)
     {
@@ -198,6 +217,10 @@ void gen_preambule_code(void)
     fprintf(output_file, "main:\n");
 }
 
+/**
+ * @brief Funcao que encerra o codigo inserindo comandos de fechamento
+ *
+ */
 void gen_epilog_code(void)
 {
     fprintf(output_file, "# Encerra o bloco principal\n");
@@ -205,17 +228,29 @@ void gen_epilog_code(void)
     fprintf(output_file, "syscall\n");
 }
 
+/**
+ * @brief Funcao que gera automaticamente um novo nome para um label
+ * @param string name
+ */
 void gen_label_name(char *name)
 {
     static unsigned int nlabels = 0;
     snprintf(name, MAX_CHAR, "__label%u", nlabels++);
 }
 
+/**
+ * @brief Funcao que registra no codigo um label
+ * @param string label
+ */
 void gen_label(char *label)
 {
     fprintf(output_file, "%s:\n", label);
 }
 
+/**
+ * @brief Funcao que gera um jump condicional
+ * @param string label
+ */
 void gen_cond_jump(char *label)
 {
     pop_t0();
@@ -223,6 +258,10 @@ void gen_cond_jump(char *label)
     fprintf(output_file, "nop\n");
 }
 
+/**
+ * @brief Funcao que gera um jump incondicional
+ * @param string label
+ */
 void gen_incond_jump(char *label)
 {
     fprintf(output_file, "j %s\n", label);
@@ -270,7 +309,8 @@ void gen_bool(int oper, int type)
         switch (oper)
         {
         case EQUAL:
-            case NE: fprintf(output_file, "c.eq.s $f0, $f2\n");
+        case NE:
+            fprintf(output_file, "c.eq.s $f0, $f2\n");
             break;
         case LT:
             fprintf(output_file, "c.lt.s $f0, $f2\n");
@@ -622,8 +662,8 @@ void gen_call(const type_symbol_table_func_entry *function, int use_result)
 void gen_return(const type_symbol_table_func_entry *function)
 {
     int args = arguments_size(function);
-    /* O corpo pode ser gerado antes do prólogo. Cada return informa ao
-     * epílogo quantos bytes devolver à pilha após restaurar o quadro. */
+    /* Cada return informa ao epílogo o tamanho do quadro de parâmetros.
+     * A reserva dos argumentos permanece para o chamador liberar após jal. */
     fprintf(output_file, "li $t8, %d\n", 8 + args);
     if (function->type == STRING)
     {

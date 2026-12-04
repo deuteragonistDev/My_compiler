@@ -272,11 +272,12 @@ void printSTString()
 }
 
 /// Para DEBUG - Impressao da tabela de simbolos de funcoes
-/* A impressão atual mostra assinatura e parâmetros; em relação à main, deixa
- * de listar rótulos e TSL. A tabela local continua registrada na entrada da TSF. */
+/* Mantém a inspeção da TSF e da TSL da main. Os valores em execução ficam
+ * nos quadros MIPS; aqui são apresentados os símbolos conhecidos na compilação. */
 void printSTFunc()
 {
 	int i, j, n_func;
+	type_symbol_table_variables *tsl;
 	printf("TABELA DE SIMBOLOS DE FUNCOES:\n");
 	n_func = symbol_table_func.n_funcs;
 	printf("Numero de funcoes cadastradas = %d\n", n_func);
@@ -284,12 +285,31 @@ void printSTFunc()
 	{
 		printf("\tFuncao[%d].name: %s\n", i, symbol_table_func.funcs[i].name);
 		printf("\tFuncao[%d].tipo: %d\n", i, symbol_table_func.funcs[i].type);
+		printf("\tFuncao[%d].label: %s\n", i, symbol_table_func.funcs[i].label);
 		printf("\tFuncao[%d].n_param: %d\n", i, symbol_table_func.funcs[i].n_params);
-		printf("\tFuncao[%d].parametros:\n", i);
+		printf("\tFuncao[%d].parametros (prototipo):\n", i);
 		for (j = 0; j < symbol_table_func.funcs[i].n_params; j++)
 		{
 			printf("\t\ttipo: %d\n", symbol_table_func.funcs[i].params[j].type);
 			printf("\t\tnome: %s\n", symbol_table_func.funcs[i].params[j].name);
+		}
+		tsl = symbol_table_func.funcs[i].table_symbols_local;
+		if (tsl != NULL)
+		{
+			printf("\tFuncao[%d].tabela_simbolos_local (n_variables = %d):\n", i, tsl->n_variables);
+			for (j = 0; j < tsl->n_variables; j++)
+			{
+				printf("\t\tlocal[%d].name: %s\n", j, tsl->variable[j].name);
+				printf("\t\tlocal[%d].type: %d\n", j, tsl->variable[j].type);
+				if ((tsl->variable[j].type == STRING || tsl->variable[j].type == CHAR) && tsl->variable[j].value != NULL)
+				{
+					printf("\t\tlocal[%d].value: %s\n", j, (char *)tsl->variable[j].value);
+				}
+			}
+		}
+		else
+		{
+			printf("\tFuncao[%d].tabela_simbolos_local: NULL (nao definida)\n", i);
 		}
 	}
 }
