@@ -49,7 +49,9 @@ static void genAdd(int type)
     }
     else
     {
-        fprintf(output_file, "addu $t0, $t0, $t1\n");
+        /* Soma inteira com sinal: add gera exceção quando o resultado
+         * ultrapassa a faixa de 32 bits, também no retorno direto. */
+        fprintf(output_file, "add $t0, $t0, $t1\n");
     }
     push_t0();
 }
@@ -372,12 +374,13 @@ static void gen_jal_label_name(const char *name)
     fprintf(output_file, "nop\n");
 }
 
-void gen_jr_ra(void)
+void gen_jr_ra(int frame_bytes)
 {
     fprintf(output_file, "move $sp, $fp\n");
     fprintf(output_file, "lw $fp, 4($sp)\n");
     fprintf(output_file, "lw $ra, 0($sp)\n");
-    fprintf(output_file, "addu $sp, $sp, $t8\n");
+    /* Restaurar $sp a partir de $fp já descarta locais e temporários. */
+    adjust_sp(frame_bytes);
     fprintf(output_file, "jr $ra\n");
     fprintf(output_file, "nop\n");
 }
@@ -572,7 +575,7 @@ int gen_frame_offset(const type_symbol_table_variables *table, int index, int n_
 /**
  * @brief Salva o contexto do chamador e cria o quadro desta ativação.
  */
-void gen_func_prologue(const type_symbol_table_variables *table, int n_params)
+int gen_func_prologue(const type_symbol_table_variables *table, int n_params)
 {
     int args = 0;
     for (int i = 0; i < n_params; i++)
@@ -601,11 +604,14 @@ void gen_func_prologue(const type_symbol_table_variables *table, int n_params)
         }
         else
         {
+            /* Inicializa a posição do parâmetro no quadro a partir do argumento. */
             if (i < 4)
-                fprintf(output_file, "move $t0, $a%d\n", i);
+                fprintf(output_file, type == CHAR ? "sb $a%d, %d($fp)\n" : "sw $a%d, %d($fp)\n", i, dest);
             else
+            {
                 fprintf(output_file, "lw $t0, %d($fp)\n", frame_bytes + remaining);
-            fprintf(output_file, type == CHAR ? "sb $t0, %d($fp)\n" : "sw $t0, %d($fp)\n", dest);
+                fprintf(output_file, type == CHAR ? "sb $t0, %d($fp)\n" : "sw $t0, %d($fp)\n", dest);
+            }
         }
         dest += size;
     }
@@ -622,6 +628,7 @@ void gen_func_prologue(const type_symbol_table_variables *table, int n_params)
         fprintf(output_file, "bne $t2, $fp, %s\n", loop);
         fprintf(output_file, "nop\n");
     }
+    return frame_bytes;
 }
 
 /**
@@ -659,14 +666,21 @@ void gen_call(const type_symbol_table_func_entry *function, int use_result)
     }
 }
 
+/* Usa os deslocamentos dos parâmetros na ordem do fonte. A soma tem a
+ * mesma semântica de overflow de genAdd e entrega o valor direto em $v0. */
+void gen_return_int_sum(int left_offset, int right_offset)
+{
+    fprintf(output_file, "lw $t0, %d($fp)\n", left_offset);
+    fprintf(output_file, "lw $t1, %d($fp)\n", right_offset);
+    fprintf(output_file, "add $t2, $t0, $t1\n");
+    fprintf(output_file, "move $v0, $t2\n");
+}
+
 void gen_return(const type_symbol_table_func_entry *function)
 {
-    int args = arguments_size(function);
-    /* Cada return informa ao epílogo o tamanho do quadro de parâmetros.
-     * A reserva dos argumentos permanece para o chamador liberar após jal. */
-    fprintf(output_file, "li $t8, %d\n", 8 + args);
     if (function->type == STRING)
     {
+        int args = arguments_size(function);
         /* Retorna por valor no espaço reservado pelo chamador, acima dos argumentos. */
         fprintf(output_file, "li $t3, %d\naddu $t3, $fp, $t3\n",
                 8 + 2 * args);

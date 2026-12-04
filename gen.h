@@ -39,14 +39,16 @@ void gen_label_name(char *);
 /* A tabela deve conter parâmetros antes dos locais. Retorna o deslocamento
  * do índice no quadro; o prólogo reserva os locais descritos pela mesma tabela. */
 int gen_frame_offset(const type_symbol_table_variables *table, int index, int n_params);
-void gen_func_prologue(const type_symbol_table_variables *table, int n_params);
+/* Retorna os bytes entre o $fp da função e o $sp na entrada. */
+int gen_func_prologue(const type_symbol_table_variables *table, int n_params);
 /* Preparar deve preceder a avaliação dos argumentos. gen_call consome os
  * argumentos e preserva o retorno apenas se use_result for verdadeiro. gen_return
  * entrega o valor da expressão ao chamador; gen_jr_ra emite o epílogo comum. */
 void gen_prepare_call(int type);
 void gen_call(const type_symbol_table_func_entry *function, int use_result);
 void gen_return(const type_symbol_table_func_entry *function);
-void gen_jr_ra(void);
+void gen_return_int_sum(int left_offset, int right_offset);
+void gen_jr_ra(int frame_bytes);
 void gen_label(char *);
 void gen_cond_jump(char *);
 void gen_incond_jump(char *);

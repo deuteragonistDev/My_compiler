@@ -38,6 +38,9 @@ static type_symbol_table_func_entry *active_function;
 static char *return_label;
 static int expression_type;
 static int always_returns;
+/* Até três tokens após o primeiro operando de um return, consumidos por match. */
+static type_token *return_tokens[3];
+static int return_token_count;
 
 /**
  * @brief Verifica se o proximo caracter (a frente) na cadeia eh o esperado
@@ -52,7 +55,15 @@ int match(int token_tag)
 		/* O token consumido pertence ao sintático e não será reutilizado. Liberá-lo
 		 * antes do próximo getToken evita acumular alocações durante a análise. */
 		free(lookahead);
-		lookahead = getToken(); // Pega o proximo token por meio do lexico
+		if (return_token_count > 0)
+		{
+			lookahead = return_tokens[0];
+			for (int i = 1; i < return_token_count; i++)
+				return_tokens[i - 1] = return_tokens[i];
+			return_token_count--;
+		}
+		else
+			lookahead = getToken();
 		return true;
 	}
 	printf("[ERRO] Entrada processada: '%s' - tag esperada: '%d'\n",
@@ -324,10 +335,11 @@ int func_code(void){
 						active_function = search_func_symbol;
 						return_label = epilogue;
 						active_local_table = local;
+						int frame_bytes = 0;
 						body_status = declarations(local);
 						if (body_status == true) {
 						    /* A TSL já contém todos os locais a reservar nesta chamada. */
-						    gen_func_prologue(local, n_param);
+						    frame_bytes = gen_func_prologue(local, n_param);
 						    body_status = statements();
 						}
 						if (body_status == true && !match(END))
@@ -347,7 +359,7 @@ int func_code(void){
 						}
 						search_func_symbol->table_symbols_local = local;
 						gen_label(epilogue);
-						gen_jr_ra();
+						gen_jr_ra(frame_bytes);
 						return true;
 					}else{
 						// Retorna erro caso falte 'begin' logo apos a assinatura da funcao
@@ -540,6 +552,50 @@ int statements(void)
 		return true;
 }
 
+static int int_parameter_index(type_token *token)
+{
+	if (token->tag != ID)
+		return -1;
+
+	type_symbol_table_entry *symbol = sym_find(token->lexema, active_local_table);
+	if (symbol == NULL || symbol->type != INT)
+		return -1;
+
+	int index = (int)(symbol - active_local_table->variable);
+	return index < active_function->n_params ? index : -1;
+}
+
+/* Só emite após confirmar ID + ID seguido de ponto e vírgula. Se o padrão
+ * não casar, E() recebe os mesmos tokens e gera a expressão pela pilha. */
+static int direct_return_sum(void)
+{
+	if (active_function->type != INT)
+		return false;
+	int left = int_parameter_index(lookahead);
+	if (left < 0)
+		return false;
+
+	return_tokens[return_token_count++] = getToken();
+	if (return_tokens[0]->tag != '+')
+		return false;
+	return_tokens[return_token_count++] = getToken();
+	int right = int_parameter_index(return_tokens[1]);
+	if (right < 0)
+		return false;
+	return_tokens[return_token_count++] = getToken();
+	if (return_tokens[2]->tag != SEMICOLON)
+		return false;
+
+	match(ID);
+	match('+');
+	match(ID);
+	match(SEMICOLON);
+	int n_params = active_function->n_params;
+	gen_return_int_sum(gen_frame_offset(active_local_table, left, n_params),
+	                   gen_frame_offset(active_local_table, right, n_params));
+	return true;
+}
+
 /**
  * @brief Regra de derivacao que processa os comandos
  *
@@ -587,19 +643,22 @@ int statement(void)
 			return ERROR;
 		}
 		match(RETURN);
-		if (E() == false)
+		if (!direct_return_sum())
 		{
-			printf("[ERRO] Esperada uma expressao apos return.\n");
-			return ERROR;
+			if (E() == false)
+			{
+				printf("[ERRO] Esperada uma expressao apos return.\n");
+				return ERROR;
+			}
+			if (match(SEMICOLON) == false)
+				return ERROR;
+			if (expression_type != active_function->type)
+			{
+				fprintf(stderr, "[ERRO] Valor de return incompativel com '%s'.\n", active_function->name);
+				return ERROR;
+			}
+			gen_return(active_function);
 		}
-		if (match(SEMICOLON) == false)
-			return ERROR;
-		if (expression_type != active_function->type)
-		{
-			fprintf(stderr, "[ERRO] Valor de return incompativel com '%s'.\n", active_function->name);
-			return ERROR;
-		}
-		gen_return(active_function);
 		gen_incond_jump(return_label);
 		always_returns = true;
 		return true;
@@ -993,6 +1052,8 @@ int main(int argc, char *argv[])
 
 	sucess = program();
 	free(lookahead);
+	for (int i = 0; i < return_token_count; i++)
+		free(return_tokens[i]);
 	/* A escrita pode falhar durante a emissão ou ao descarregar o buffer final. */
 	int write_failed = ferror(output_file);
 	if (fclose(output_file) == EOF || write_failed)

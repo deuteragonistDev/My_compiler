@@ -1,47 +1,60 @@
 int valor;
+int resultado;
 float taxa;
 string curso;
 char conceito;
-int somaletra;
+
+int main();
 int soma(int x, int y);
 int exibir(string msg, char nota);
 
 begin
+    main();
+end
+
+int main()
+begin
     read valor;
-    valor = 10;
     taxa = 3.14;
     curso = "Computacao";
     conceito = 'A';
-    somaletra = 10 + 10;
 
     if (valor == 10)
     begin
-        write curso;
+        write "Entrada dez";
     end
     else
     begin
-        write "Outro";
+        write "Outra entrada";
     end
 
     while (valor < 15)
     begin
-        valor = 15;
+        valor = valor + 1;
     end
 
-    soma(valor, 20);
-    exibir(curso, conceito);
+    resultado = soma(valor, 20);
+    write " | valor=";
     write valor;
+    write " | soma=";
+    write resultado;
+    write " | taxa=";
+    write taxa;
+    write " | ";
+    exibir(curso, conceito);
+
+    return 0;
 end
 
 int soma(int x, int y)
 begin
-    x = 30;
-    write x;
-    return x;
+    return x + y;
 end
 
 int exibir(string msg, char nota)
 begin
     write msg;
+    write "/";
     write nota;
+    return 0;
 end
