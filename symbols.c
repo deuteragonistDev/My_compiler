@@ -52,6 +52,8 @@ type_symbol_table_entry *sym_find(char *s, type_symbol_table_variables *stv)
 * @param addr
 * @return type_symbol*
 */
+/* O ponteiro devolvido deve identificar a entrada inserida. Incrementa-se o
+ * contador de vagas, mantendo n_var no símbolo atual para não devolver a próxima entrada. */
 type_symbol_table_entry *sym_declare(char *name, int type, void *value, type_symbol_table_variables *stv)
 {
 	if (stv->n_variables < MAX_SYMBOLS)
@@ -62,7 +64,7 @@ type_symbol_table_entry *sym_declare(char *name, int type, void *value, type_sym
 		stv->variable[n_var].value = value;
 		strcpy(stv->variable[n_var].name, name);
 		stv->n_variables++;
-		n_var = stv->n_variables; // ainda não sei pra que serve mas eu tive que desmontar
+		/* n_var identifica a entrada inserida; n_variables já aponta para a próxima vaga. */
 		return &(stv->variable[n_var]);
 	}
 	else
@@ -152,11 +154,25 @@ type_symbol_table_func_entry *sym_func_find(char *f_name)
 * @param nparams quantidade de parametros
 * @return type_symbol_function_entry* posicao de memoria da funcao inserida
 */
+/* Valida capacidade, lista e unicidade antes de escrever na TSF. Isso evita
+ * publicar assinaturas inválidas ou duplicadas. O rótulo vem do mesmo gerador
+ * usado nos desvios, e a TSL fica nula até func_code validar o corpo. */
 type_symbol_table_func_entry *sym_func_declare(char *name, int type, type_symbol_table_entry params[MAX_PARAMS], int n_params)
 {
 	int i, pos;
 	if (symbol_table_func.n_funcs < MAX_FUNCS) // verifica se fda pra criar mais funçao
 	{
+		/* Valida a assinatura antes de escrever na próxima entrada da TSF. */
+		if (n_params < 0 || n_params > MAX_PARAMS || (n_params > 0 && params == NULL))
+		{
+			printf("[ERRO] Lista de parametros invalida para '%s'.\n", name);
+			return NULL;
+		}
+		if (sym_func_find(name) != NULL)
+		{
+			printf("[ERRO] Funcao '%s' ja declarada.\n", name);
+			return NULL;
+		}
 		pos = symbol_table_func.n_funcs; //recebe a posiçao livre (que tambem significa que é a ultima)
 		strcpy(symbol_table_func.funcs[pos].name, name); //copia o nome para a tabela de funcoes
 		symbol_table_func.funcs[pos].type = type; //copia o tipo para a tabela de funcoes
@@ -166,21 +182,10 @@ type_symbol_table_func_entry *sym_func_declare(char *name, int type, type_symbol
 			symbol_table_func.funcs[pos].params[i].type = params[i].type; //copia o tipo dos parametros para a tabela de funções 
 		}
 		symbol_table_func.funcs[pos].n_params = n_params;
-		/* VERIFICA SE A FUNCAO JA FOI DECLARADA*/
-		int i = 0;
-		while(i < symbol_table_func.n_funcs)
-		{
-			if(strcmp(symbol_table_func.funcs[i].name, symbol_table_func.funcs[pos].name) == 0)
-			{
-				printf("[ERRO] Funcao %s ja declarada.\n", name);
-				return false;
-			}
-			i++;
-		}
+		/* O protótipo recebe sua TSL quando a definição for validada. */
+		symbol_table_func.funcs[pos].table_symbols_local = NULL;
+		gen_label_name(symbol_table_func.funcs[pos].label);
 		symbol_table_func.n_funcs++;
-		symbol_table_func.funcs[pos].table_symbols_local = NULL; // cria uma tabela de símbolos local para salvar todo o contextop de uma funçao separada da tabela de simbolos global, ou seja cada funçao agora tem seu proprio contexto de execução
-		sprintf(symbol_table_func.funcs[pos].label, "label%d", pos);
-		gen_label_name(symbol_table_func.funcs[pos].label); // AGORA GERA A LABEL GENERICA PARA A FUNÇÂO 
 		return &symbol_table_func.funcs[pos];
 	}
 	else
@@ -267,6 +272,8 @@ void printSTString()
 }
 
 /// Para DEBUG - Impressao da tabela de simbolos de funcoes
+/* A impressão atual mostra assinatura e parâmetros; em relação à main, deixa
+ * de listar rótulos e TSL. A tabela local continua registrada na entrada da TSF. */
 void printSTFunc()
 {
 	int i, j, n_func;

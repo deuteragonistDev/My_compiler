@@ -21,6 +21,9 @@
 type_token *lookahead;
 extern type_symbol_table_variables global_symbol_table_variables;
 extern type_symbol_table_string symbol_table_string;
+/* program consulta a TSF inteira ao final para detectar protótipos sem corpo,
+ * além da busca individual da main exigida na Parte 2 do Enunciado. */
+extern type_symbol_table_func symbol_table_func;
 extern char output_file_name[MAX_CHAR];
 extern FILE *output_file;
 
@@ -29,6 +32,12 @@ extern FILE *output_file;
 // Eh ativado por func_code() ao entrar no corpo e restaurado ao sair, permitindo
 // que statement() e F() busquem primeiro no escopo local e depois na TSG.
 static type_symbol_table_variables *active_local_table = NULL;
+
+/* Contexto semântico do corpo atual e resultado das produções recursivas. */
+static type_symbol_table_func_entry *active_function;
+static char *return_label;
+static int expression_type;
+static int always_returns;
 
 /**
  * @brief Verifica se o proximo caracter (a frente) na cadeia eh o esperado
@@ -40,6 +49,9 @@ int match(int token_tag)
 {
 	if (lookahead->tag == token_tag)
 	{
+		/* O token consumido pertence ao sintático e não será reutilizado. Liberá-lo
+		 * antes do próximo getToken evita acumular alocações durante a análise. */
+		free(lookahead);
 		lookahead = getToken(); // Pega o proximo token por meio do lexico
 		return true;
 	}
@@ -48,23 +60,121 @@ int match(int token_tag)
 	return false;
 }
 
+/* Só copia nomes após conferir a tag: um literal pode ser maior que um ID. */
+static int match_id(char *name)
+{
+	if (lookahead->tag == ID)
+		strcpy(name, lookahead->lexema);
+	return match(ID);
+}
+
+/* Distingue palavras de tipo de literais com a mesma tag, impedindo que uma
+ * string ou um char entre aspas seja interpretado como início de declaração. */
+static int is_type_token(int tag)
+{
+    /* O léxico compartilha as tags CHAR e STRING com os literais entre aspas. */
+    return tag == INT || tag == FLOAT ||
+           (tag == CHAR && strcmp(lookahead->lexema, "char") == 0) ||
+           (tag == STRING && strcmp(lookahead->lexema, "string") == 0);
+}
+
+/* Busca primeiro na TSL para permitir que locais e parâmetros ocultem globais
+ * (Parte 2, escopo). Se ausente, consulta a TSG. O índice local é entregue a
+ * gen_frame_offset; gen_address transforma o deslocamento em endereço somente
+ * na emissão. Todos os usos compartilham essa resolução para evitar divergências. */
+static type_symbol_table_entry *resolve_variable(char *name, int *offset)
+{
+	type_symbol_table_entry *symbol = NULL;
+	/* A busca na TSL fornece o índice do símbolo; zero fica reservado à TSG. */
+	*offset = 0;
+	if (active_local_table != NULL) {
+		symbol = sym_find(name, active_local_table);
+		if (symbol != NULL)
+			*offset = gen_frame_offset(active_local_table, (int)(symbol - active_local_table->variable),
+			                           active_function->n_params);
+	}
+	if (symbol == NULL)
+		symbol = sym_find(name, &global_symbol_table_variables);
+	if (symbol == NULL)
+		fprintf(stderr, "[ERRO] Variavel '%s' nao declarada.\n", name);
+	return symbol;
+}
+
+/* Consome os argumentos; o ponto e vírgula pertence ao comando chamador. */
+/* Usada por statement e F, valida quantidade e tipos contra a TSF. Cada E
+ * empilha um argumento, da esquerda para a direita, inclusive chamadas aninhadas.
+ * gen_prepare_call reserva retorno string antes deles; gen_call emite a chamada
+ * e limpa argumentos. expression_type comunica o tipo retornado ao chamador. */
+static int function_call(char *name, int use_result)
+{
+	type_symbol_table_func_entry *function = sym_func_find(name);
+	int count = 0;
+	if (function == NULL)
+	{
+		fprintf(stderr, "[ERRO] Chamada a funcao '%s' sem prototipo.\n", name);
+		return false;
+	}
+	if (!match(OPEN_PAR))
+		return false;
+	gen_prepare_call(function->type);
+	if (lookahead->tag != CLOSE_PAR)
+	{
+		for (;;)
+		{
+			if (count >= function->n_params)
+			{
+				fprintf(stderr, "[ERRO] Argumentos em excesso na chamada de '%s'.\n", name);
+				return false;
+			}
+			if (!E())
+				return false;
+			if (expression_type != function->params[count].type)
+			{
+				fprintf(stderr, "[ERRO] Tipo incompativel no argumento %d de '%s'.\n", count + 1, name);
+				return false;
+			}
+			count++;
+			if (lookahead->tag == CLOSE_PAR)
+				break;
+			if (!match(COMMA))
+				return false;
+		}
+	}
+	if (!match(CLOSE_PAR))
+		return false;
+	if (count != function->n_params)
+	{
+		fprintf(stderr, "[ERRO] '%s' espera %d argumentos e recebeu %d.\n",
+		        name, function->n_params, count);
+		return false;
+	}
+	gen_call(function, use_result);
+	expression_type = function->type;
+	return true;
+}
+
+
 /**
  * @brief Regra de derivacao inicial
  */
+/* Propaga falhas em vez de continuar com programa incompleto. Após os corpos,
+ * exige main definida e todos os protótipos implementados; a TSL não nula marca
+ * uma definição validada. Só então emite a seção de dados. */
 int program(void)
 {
-	gen_preambule(); // Temporariamente cria um preambulo adicional que permite o
-					 // uso das funcoes scanf e printf
-	declarations(&global_symbol_table_variables);
+	gen_preambule();
+	if (declarations(&global_symbol_table_variables) == ERROR)
+		return false;
 	gen_preambule_code(); // Chamada do gerador de codigo para escrita do
 						  // cabecalho da secao de codigo
-	// #BEGIN implementar nao sei comoo
-	match(BEGIN); // suponho que seja assim
+	if (!match(BEGIN))
+		return false;
 
-	statements();
-	// #END implementar não sei como
-	match(END);
-	// #codigo das funções implementar tambem
+	if (statements() == ERROR)
+		return false;
+
+	if (!match(END))
+		return false;
 
 	gen_epilog_code();
 	// Processa as definicoes de funcoes apos o bloco principal:
@@ -76,11 +186,33 @@ int program(void)
 	if (func_status == ERROR)
 		return false;
 
+	int valid = true;
+	type_symbol_table_func_entry *entry = sym_func_find("main");
+	if (entry == NULL || entry->table_symbols_local == NULL)
+	{
+		fprintf(stderr, "[ERRO] O programa precisa definir a funcao main.\n");
+		valid = false;
+	}
+	for (int i = 0; i < symbol_table_func.n_funcs; i++)
+	{
+		entry = &symbol_table_func.funcs[i];
+		if (entry->table_symbols_local == NULL)
+		{
+			fprintf(stderr, "[ERRO] Funcao '%s' prototipada sem implementacao.\n", entry->name);
+			valid = false;
+		}
+	}
+	if (!valid)
+		return false;
+
 	gen_data_section(); // Chamada do gerador de codigo para declaracao de
 						// variaveis
 	return true;
 }
 
+/* Confronta a definição com o protótipo antes de publicar sua TSL: valida
+ * tipos, quantidade e nomes locais não repetidos. Erros liberam a tabela
+ * provisória; uma definição já publicada impede definir a função duas vezes. */
 int func_code(void){
 	int func_type, n_param = 0, type_param;
 	int body_status;
@@ -89,27 +221,39 @@ int func_code(void){
 	type_symbol_table_func_entry *search_func_symbol;
 
 	func_type = lookahead->tag;
-	if (func_type == INT || func_type == FLOAT || func_type == CHAR || func_type == STRING){
+	if (is_type_token(func_type)){
 		match(func_type);
 		if(lookahead->tag == ID){
 			strcpy(func_name, lookahead->lexema); 
 			search_func_symbol = sym_func_find(func_name);
 			
 			if (search_func_symbol != NULL){
+			// zago-jp: verifica o tipo de retorno de função se equivale ao do prototipo declarado
+			if (func_type != search_func_symbol->type)
+			{
+				fprintf(stderr, "[ERRO] Tipo de retorno da definicao de '%s' difere do prototipo.\n", func_name);
+				return ERROR;
+			}
+			if (search_func_symbol->table_symbols_local != NULL)
+			{
+				fprintf(stderr, "[ERRO] Segunda definicao da funcao '%s'.\n", func_name);
+				return ERROR;
+			}
 				match(ID);
 				if(lookahead->tag == OPEN_PAR){
 					match(OPEN_PAR);
-					/* Aloca e inicializa a TSL da funcao na sua definicao (no prototipo ela ficava NULL na TSF) */
-					search_func_symbol->table_symbols_local = (type_symbol_table_variables *)malloc(sizeof(type_symbol_table_variables));
-					if (search_func_symbol->table_symbols_local == NULL){
-						printf("[ERRO] Memoria insuficiente para a TSL da funçao '%s'.\n", func_name);
-						return ERROR;
+					/* A TSF recebe a tabela somente depois que o corpo for validado. */
+					type_symbol_table_variables *local = malloc(sizeof *local);
+					if (local == NULL) {
+					    perror("malloc");
+					    return ERROR;
 					}
-					initSymbolTableVariables(search_func_symbol->table_symbols_local);
+					initSymbolTableVariables(local);
 					while(lookahead->tag != CLOSE_PAR){
 						type_param = lookahead->tag;
-						if (type_param != INT && type_param != FLOAT && type_param != CHAR && type_param != STRING){
+						if (!is_type_token(type_param)){
 								printf("[ERRO] TIPO DE VARIAVEL NA TS DECLARADA DESCONHECIDA.\n");
+								free(local);
 								return ERROR;
 						}else{
 
@@ -118,26 +262,41 @@ int func_code(void){
 								/* 1) Valida limite de parametros antes de indexar params[n_param] na TSF */
 								if (n_param >= search_func_symbol->n_params){
 									printf("[ERRO] Quantidade de parametros não coincide. Esperado '%d', recebido mais do que o esperado\n", search_func_symbol->n_params);
+									free(local);
 									return ERROR;
 								}
 								/* 2) Confere se o tipo do parametro na definicao bate com o tipo da mesma posicao no prototipo */
 								if (search_func_symbol->params[n_param].type != type_param){
 									printf("[ERRO] Tipo de parametro não coincide com o parametro prototipado. Esperado : %d\n", search_func_symbol->params[n_param].type);
+									free(local);
 									return ERROR;
 								}
 								/* 3) Cadastra na TSL da funcao o nome do parametro usado nesta definicao */
-								if (sym_declare(lookahead->lexema, type_param, NULL, search_func_symbol->table_symbols_local) == NULL){
+								if (sym_find(lookahead->lexema, local) != NULL) {
+                                    fprintf(stderr, "[ERRO] Parametro repetido: %s.\n", lookahead->lexema);
+                                    free(local);
+                                    return ERROR;
+                                }
+                                if (sym_declare(lookahead->lexema, type_param, NULL, local) == NULL){
+									free(local);
 									return ERROR;
 								}
 								match(ID);
 								if(lookahead->tag == COMMA){
 									match(COMMA);
+                                if (!is_type_token(lookahead->tag)) {
+                                    fprintf(stderr, "[ERRO] Esperado um parametro apos a virgula.\n");
+                                    free(local);
+                                    return ERROR;
+                                }
 								}else if (lookahead->tag != CLOSE_PAR){
 									printf("[ERRO] lexema processado: '%s', tag processada '%d'\n", lookahead->lexema, lookahead->tag);
+									free(local);
 									return ERROR;
 								}
 							}else{
 								printf("[ERRO] Esperado um ID para o tipo de parametro '%d' na funçao '%s' ",type_param, func_name);
+								free(local);
 								return ERROR;
 							}
 						}
@@ -145,6 +304,7 @@ int func_code(void){
 					}
 					if(n_param != search_func_symbol->n_params){
 						printf("[ERRO] Quantidade de parametros não coincide. Esperado '%d', processado'%d'\n",search_func_symbol->n_params, n_param);
+						free(local);
 						return ERROR;
 					}
 					match(CLOSE_PAR);
@@ -154,21 +314,45 @@ int func_code(void){
 						// Salva o escopo anterior e ativa a TSL desta funcao durante a analise
 						// das declaracoes locais e dos comandos do corpo.
 						previous_local_table = active_local_table;
-						active_local_table = search_func_symbol->table_symbols_local;
-						declarations(active_local_table);
-						body_status = statements();
-						// Restaura o escopo anterior imediatamente (inclusive se houve erro no corpo)
+						/* Salva função e destino dos returns além do escopo. O epílogo único permite
+						 * que returns em ramos diferentes restaurem o mesmo quadro; o contexto anterior
+						 * é recuperado também quando o corpo falha. */
+						type_symbol_table_func_entry *previous_function = active_function;
+						char *previous_label = return_label;
+						char epilogue[MAX_CHAR];
+						gen_label_name(epilogue);
+						active_function = search_func_symbol;
+						return_label = epilogue;
+						active_local_table = local;
+						body_status = declarations(local);
+						if (body_status == true) {
+						    /* A TSL já contém todos os locais a reservar nesta chamada. */
+						    gen_func_prologue(local, n_param);
+						    body_status = statements();
+						}
+						if (body_status == true && !match(END))
+						    body_status = ERROR;
+						/* Exige retorno nos caminhos reconhecidos: if precisa retornar nos dois
+						 * ramos; while sozinho não garante que o corpo será executado. */
+						if (body_status == true && !always_returns) {
+						    fprintf(stderr, "[ERRO] A funcao '%s' pode terminar sem return.\n", func_name);
+						    body_status = ERROR;
+						}
 						active_local_table = previous_local_table;
-						if (body_status == ERROR)
-							return ERROR;
-
-						match(END);
-
+						active_function = previous_function;
+						return_label = previous_label;
+						if (body_status != true) {
+						    free(local);
+						    return ERROR;
+						}
+						search_func_symbol->table_symbols_local = local;
+						gen_label(epilogue);
 						gen_jr_ra();
 						return true;
 					}else{
 						// Retorna erro caso falte 'begin' logo apos a assinatura da funcao
 						printf("[ERRO] Esperado 'begin' apos a lista de parametros da funçao '%s'\n", func_name);
+						free(local);
 						return ERROR;
 					}
 				}else{
@@ -195,17 +379,25 @@ int func_code(void){
 /**
  * @brief Regra de derivacao para declaracoes
  */
+/* Só inicia declaração quando há palavra de tipo. Uma declaração inválida
+ * propaga ERROR, distinguindo erro de seção legitimamente vazia. */
 int declarations(type_symbol_table_variables*stv)
 {
-	while (declaration(stv))
-		; // Laco para processamento continuo das declaracoes
-	return false;
+    while (is_type_token(lookahead->tag))
+    {
+        if (declaration(stv) != true)
+            return ERROR;
+    }
+    return true;
 }
 
 /**
  * @brief Regra de derivacao declaracao
  * @return int true/false
  */
+/* A tabela recebida determina o escopo da declaração. IDs são validados antes
+ * da cópia e inserções só têm sucesso se a tabela aceitar. Protótipos guardam
+ * a assinatura; parâmetros viram locais apenas ao analisar a definição. */
 int declaration(type_symbol_table_variables*stv)
 {
 	type_symbol_table_entry *search_symbol;
@@ -216,11 +408,11 @@ int declaration(type_symbol_table_variables*stv)
 
 	// Verifica o tipo da variavel
 	var_type = lookahead->tag;
-	if (var_type == INT || var_type == FLOAT || var_type == CHAR || var_type == STRING)
+	if (is_type_token(var_type))
 	{
 		match(var_type);
-		strcpy(var_name, lookahead->lexema);
-		ok1 = match(ID); // Verifica ID
+		ok1 = match_id(var_name); // Verifica ID
+		if (!ok1) return false;
 
 		// Declaracao de VARIAVEL
 		if (lookahead->tag == SEMICOLON)
@@ -233,9 +425,8 @@ int declaration(type_symbol_table_variables*stv)
 			}
 			else
 			{
-				sym_declare(var_name, var_type, 0, stv);
-				ok2 = match(SEMICOLON); // Verifica se ; vem a seguir
-				return ok1 && ok2;
+				ok2 = match(SEMICOLON);
+				return ok2 && sym_declare(var_name, var_type, NULL, stv) != NULL;
 			}
 		} // Declaracao de FUNCAO
 		else if (lookahead->tag == OPEN_PAR)
@@ -259,23 +450,39 @@ int declaration(type_symbol_table_variables*stv)
 				while (lookahead->tag != CLOSE_PAR)
 				{
 					p_type = lookahead->tag;
-					if (p_type == INT || p_type == FLOAT || p_type == CHAR || p_type == STRING)
+					if (is_type_token(p_type))
 					{
 						match(p_type);
-						strcpy(p_name, lookahead->lexema);
-						match(ID);
+						if (!match_id(p_name))
+						    return false;
+						/* Confere a capacidade antes de indexar o vetor e rejeita nomes repetidos.
+						 * A validação dos separadores impede aceitar uma assinatura incompleta. */
+						if (n_params >= MAX_PARAMS) {
+						    fprintf(stderr, "[ERRO] Limite de parametros excedido.\n");
+						    return false;
+						}
+						for (int i = 0; i < n_params; i++) {
+						    if (strcmp(parameters[i].name, p_name) == 0) {
+						        fprintf(stderr, "[ERRO] Parametro repetido: %s.\n", p_name);
+						        return false;
+						    }
+						}
 						parameters[n_params].type = p_type;
 						strcpy(parameters[n_params].name, p_name);
-						/* robozao falou pra remover aqui, ainda nao sei o pq mas vou obedecer*/ //sym_declare(parameters[n_params].name, parameters[n_params].type, NULL, /* Mudar para alocar na tabela de simbolos da funçao local ao invés de &global_symbol_table_variables*/search_func_symbol->table_symbols_local ); // ADICIONAR PARAMETROS NA TS DE VARIAVEISs *stv)
+						/* O protótipo guarda a assinatura; a TSL ainda não existe nesta etapa. */
 						n_params++;
 						if (lookahead->tag == COMMA)
 						{
 							match(COMMA);
-							if ((lookahead->tag != INT) && (lookahead->tag != FLOAT) && (lookahead->tag != CHAR) && (lookahead->tag != STRING))
+							if (!is_type_token(lookahead->tag))
 							{
 								printf("[ERRO] Erro na declaracao de parametro da funcao. Obrigatorio um tipo de dado apos a virgula.\n");
 								return false;
 							}
+						}
+						else if (lookahead->tag != CLOSE_PAR) {
+						    fprintf(stderr, "[ERRO] Esperada virgula entre parametros.\n");
+						    return false;
 						}
 					}
 					else
@@ -285,9 +492,8 @@ int declaration(type_symbol_table_variables*stv)
 					}
 				}
 
-				sym_func_declare(var_name, var_type, parameters, n_params);
 				ok2 = match(CLOSE_PAR) && match(SEMICOLON);
-				return ok1 && ok2;
+				return ok2 && sym_func_declare(var_name, var_type, parameters, n_params) != NULL;
 			}
 		}
 		else
@@ -302,7 +508,7 @@ int declaration(type_symbol_table_variables*stv)
 	{
 		// Fim da secao de declaracoes (transicao vazia): ocorre ao encontrar 'begin'/'end',
 		// fim de arquivo ou o primeiro token de um comando no corpo de uma funcao.
-		// Retorna false sem erro para encerrar o laco while(declaration(stv)).
+
 		return false;
 	}
 	else
@@ -315,14 +521,19 @@ int declaration(type_symbol_table_variables*stv)
 /**
  * @brief Regra de derivacao para comandos
  */
+/* Acumula a garantia de retorno pela sequência e preserva ERROR dos comandos.
+ * O término normal em END permanece diferente de um comando inválido. */
 int statements(void)
 {
-	// while (statement()); // processa enquanto houver comandos
+	/* Um return garantido permanece válido nos comandos seguintes do bloco. */
+	int block_returns = false;
 	int sucess;
 	do
 	{
 		sucess = statement();
+		if (sucess == true && always_returns) block_returns = true;
 	} while (sucess == true);
+	always_returns = block_returns;
 	if (sucess == ERROR)
 		return ERROR;
 	else
@@ -338,39 +549,42 @@ int statement(void)
 {
 	char lexeme_of_id[MAX_CHAR];
 	type_symbol_table_entry *search_symbol;
-	type_symbol_table_string_entry *gen_string;
 	int ok1, ok2, type;
-	char string_value[MAX_CHAR];
+	/* O símbolo e seu deslocamento acompanham o comando até a emissão. */
+	int offset;
+	always_returns = false;
 
 	if (lookahead->tag == READ)
 	{
 		match(READ);
-		strcpy(lexeme_of_id, lookahead->lexema);
-		ok1 = match(ID);
-		// Resolve a variavel do read primeiro na TSL ativa (se estiver em funcao) e depois na TSG
-		search_symbol = NULL;
-		if (active_local_table != NULL)
-			search_symbol = sym_find(lexeme_of_id, active_local_table);
-		if (search_symbol == NULL)
-			search_symbol = sym_find(lexeme_of_id, &global_symbol_table_variables);
+		ok1 = match_id(lexeme_of_id);
+		if (!ok1) return ERROR;
+		/* Entrega a read o destino da busca local antes da global. */
+		search_symbol = resolve_variable(lexeme_of_id, &offset);
 		if (search_symbol != NULL)
 		{
 			type = search_symbol->type;
-			gen_read(lexeme_of_id, type);
+			gen_read(search_symbol->name, type, offset);
 			ok2 = match(SEMICOLON);
-			return ok1 && ok2;
+			return ok2 ? true : ERROR;
 		}
 		else
 		{
-			printf("[ERRO] Simbolo desconhecido (Variavel nao declarada): %s\n", lexeme_of_id);
-			return false;
+			return ERROR;
 		}
 	}
+	/* A Parte 2 exige retorno compatível com a função. E fornece valor e tipo;
+	 * gen_return entrega o valor em RAX ou na reserva string do chamador. O salto
+	 * a return_label evita executar comandos seguintes e centraliza leave/ret. */
 	else if (lookahead->tag == RETURN)
 	{
 		// Ramo proprio para o comando 'return expressao;':
 		// consome RETURN, valida a expressao aritmetica em E() (que resolve escopo em F())
 		// e somente apos sucesso consome o ';' final; em caso de falha devolve ERROR.
+		if (active_function == NULL) {
+			fprintf(stderr, "[ERRO] Return fora de funcao.\n");
+			return ERROR;
+		}
 		match(RETURN);
 		if (E() == false)
 		{
@@ -379,49 +593,28 @@ int statement(void)
 		}
 		if (match(SEMICOLON) == false)
 			return ERROR;
+		if (expression_type != active_function->type)
+		{
+			fprintf(stderr, "[ERRO] Valor de return incompativel com '%s'.\n", active_function->name);
+			return ERROR;
+		}
+		gen_return(active_function);
+		gen_incond_jump(return_label);
+		always_returns = true;
 		return true;
 	}
+	/* write aceita expressão completa; seu tipo determina como gen_write consome
+	 * e apresenta o valor empilhado, incluindo resultados de funções. */
 	else if (lookahead->tag == WRITE)
 	{
 		match(WRITE);
-		if (lookahead->tag == STRING)
-		{
-			strcpy(string_value, lookahead->lexema);
-			// TODO: verificar se o valor da constante ja foi incluida na tabela de simbolos
-			gen_string = sym_string_declare(string_value);
-			match(STRING);
-			if (gen_string != NULL)
-			{
-				strcpy(lexeme_of_id, gen_string->name);
-				gen_write(lexeme_of_id, STRING);
-				match(SEMICOLON);
-				return true;
-			}
-		}
-		else if (lookahead->tag == ID)
-		{ // Verifica se uso de funcao ou variavel
-			strcpy(lexeme_of_id, lookahead->lexema);
-			match(ID);
-			// Resolve a variavel do write primeiro na TSL ativa (se estiver em funcao) e depois na TSG
-			search_symbol = NULL;
-			if (active_local_table != NULL)
-				search_symbol = sym_find(lexeme_of_id, active_local_table);
-			if (search_symbol == NULL)
-				search_symbol = sym_find(lexeme_of_id, &global_symbol_table_variables);
-			if (search_symbol != NULL)
-			{
-				type = search_symbol->type;
-				gen_write(lexeme_of_id, type);
-				match(SEMICOLON);
-				return true;
-			}
-			else
-			{
-				printf("[ERRO] Simbolo desconhecido (Variavel nao declarada): %s\n", lexeme_of_id);
-				return false;
-			}
-		}
+		if (!E() || !match(SEMICOLON))
+			return ERROR;
+		gen_write(expression_type);
+		return true;
 	}
+	/* Delimitadores e condição devem ser válidos para aceitar o comando. Os
+	 * rótulos desviam ao else e ao fim; a garantia de retorno combina os dois ramos. */
 	else if (lookahead->tag == IF)
 	{
 		char label_else[MAX_CHAR];
@@ -430,14 +623,14 @@ int statement(void)
 		gen_label_name(label_end);
 
 		match(IF);
-		match(OPEN_PAR);
-		B(); // Expressao booleana
+		if (!match(OPEN_PAR)) return ERROR;
+		if (!B()) return ERROR;
 		gen_cond_jump(label_else);
-		match(CLOSE_PAR);
+		if (!match(CLOSE_PAR)) return ERROR;
 
-		match(BEGIN);
-		statements();
-		match(END);
+		if (!match(BEGIN) || statements() == ERROR || !match(END)) return ERROR;
+		int then_returns = always_returns;
+		int else_returns = false;
 
 		gen_incond_jump(label_end);
 		gen_label(label_else);
@@ -446,13 +639,15 @@ int statement(void)
 		if (lookahead->tag == ELSE)
 		{
 			match(ELSE);
-			match(BEGIN);
-			statements();
-			match(END);
+			if (!match(BEGIN) || statements() == ERROR || !match(END)) return ERROR;
+			else_returns = always_returns;
 		}
 		gen_label(label_end);
+		always_returns = then_returns && else_returns;
 		return true;
 	}
+	/* O salto ao início reavalia a condição a cada iteração. Falhas no corpo ou
+	 * nos delimitadores propagam ERROR; o laço pode executar zero vezes. */
 	else if (lookahead->tag == WHILE)
 	{
 		char label_begin[MAX_CHAR];
@@ -461,16 +656,15 @@ int statement(void)
 		gen_label_name(label_end);
 
 		match(WHILE);
-		match(OPEN_PAR);
+		if (!match(OPEN_PAR)) return ERROR;
 		gen_label(label_begin);
-		B(); // Expressao booleana
+		if (!B()) return ERROR;
 		gen_cond_jump(label_end);
-		match(CLOSE_PAR);
-		match(BEGIN);
-		statements();
-		match(END);
+		if (!match(CLOSE_PAR)) return ERROR;
+		if (!match(BEGIN) || statements() == ERROR || !match(END)) return ERROR;
 		gen_incond_jump(label_begin);
 		gen_label(label_end);
+		always_returns = false; /* O laco pode executar zero vezes. */
 		return true;
 		// A partir daqui é minha implementação !
 	}
@@ -488,225 +682,36 @@ int statement(void)
 		match(ID);
 		if (lookahead->tag == ASSIGN)
 		{
-			// Resolve o destino da atribuicao primeiro na TSL ativa (parametro/local) e depois na TSG
-			search_symbol = NULL;
-			if (active_local_table != NULL)
-				search_symbol = sym_find(id_name, active_local_table);
-			if (search_symbol == NULL)
-				search_symbol = sym_find(id_name, &global_symbol_table_variables);
+			/* Conserva o endereço do destino enquanto E gera o lado direito. */
+			search_symbol = resolve_variable(id_name, &offset);
 			if (search_symbol != NULL)
 			{
-				// Se sim, confirma se o proximo token é ASSIGN
-
-				ok1 = match(ASSIGN);
-				type = search_symbol->type;
-				// Se sim, verifica se o proximo token é expressao numerica, CHAR ou STRING
-				if (lookahead->tag == NUM_INT || lookahead->tag == NUM_FLOAT || lookahead->tag == OPEN_PAR)
-				{
-					if ((lookahead->tag == NUM_INT && type == INT) ||
-						(lookahead->tag == NUM_FLOAT && type == FLOAT))
-					{
-						ok2 = E();
-						ok2 = ok2 && match(SEMICOLON);
-						return ok1 && ok2;
-					}
-					else
-					{
-						// Se nao, gera erro e retorna falso
-						printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
-						return false;
-					}
+				/* Usa o tipo da expressao inteira, inclusive quando comeca com chamada. */
+				match(ASSIGN);
+				if (!E() || !match(SEMICOLON))
+					return ERROR;
+				/* Confere o tipo da expressão inteira antes de armazenar, cobrindo também
+				 * retornos de funções incompatíveis com o destino (Parte 2, verificações semânticas). */
+				if (expression_type != search_symbol->type) {
+					fprintf(stderr, "[ERRO] Tipo incompativel na atribuicao a '%s'.\n", id_name);
+					return ERROR;
 				}
-				//return false;
-				// {
-				//     //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-				//     if (type == INT)
-				//     {
-				//         //     atribui o valor para a variavel na TS
-				//         search_symbol->value = lookahead->lexema;
-				//         match(NUM_INT);
-				//         ok2 = match(SEMICOLON);
-				//     }
-				//     else
-				//     {
-				//         // Se nao, gera erro e retorna falso
-				//         printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
-				//         return false;
-				//     }
-				//     return ok1 && ok2;
-				// }
-				// else if (lookahead->tag == NUM_FLOAT)
-				// {
-				//     //     Verifica se o tipo do token é compativel com o tipo da variavel na TS
-				//     if (type == FLOAT)
-				//     {
-				//         //     atribui o valor para a variavel na TS
-				//         search_symbol->value = lookahead->lexema;
-				//         match(NUM_FLOAT);
-				//         ok2 = match(SEMICOLON);
-				//     }
-				//     else
-				//     {
-				//         // Se nao, gera erro e retorna falso
-				//         printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
-				//         return false;
-				//     }
-				
-				else if (lookahead->tag == STRING || lookahead->tag == CHAR)
-				{
-					if (lookahead->tag == type)
-					{
-						//     atribui o valor para a variavel na TS
-						strcpy(string_value, lookahead->lexema);
-						gen_string = sym_string_declare(string_value);
-						search_symbol->value = gen_string->value;
-						match(type);
-						ok2 = match(SEMICOLON);
-						// se tudo deu certo, retorna verdadeiro
-					}
-					else
-					{
-						// Se nao, gera erro e retorna falso
-						printf("[ERRO] TIPO %d NAO COINCIDE COM A VARIAVEL NA TS: Esperado %d\n", lookahead->tag, type);
-						return false;
-					}
-					return ok1 && ok2;
-				}
-				else
-				{
-					printf("[ERRO] TIPO DE VARIAVEL NÃO RECONHECIDA PELO COMPILADOR\n");
-					return false;
-				}
+				gen_store(search_symbol, offset);
+				return true;
 			}
-			else
-			{
-				printf("[ERRO] VARIAVEL NÃO DECLARADA: %s\n", id_name);
-				return false;
-			}
-
-			// ESTA SEÇÂO ESTA MOVIDA À GAMBIARRAS!! NADA AQUI DEVE SER MOVIDO UMA LINHA
-			// este aqui deve ser o gosto de dev que pega sistema legado
+			return ERROR;
 		}
 		else if (lookahead->tag == OPEN_PAR)
 		{
-			type_symbol_table_func_entry *function;
-			function = sym_func_find(id_name);
-			if (function != NULL)
-			{
-				match(OPEN_PAR);
-				// Monta lista de parametros
-				type_token params[MAX_PARAMS];
-				int cont_params;
-				cont_params = 0;
-
-				while (lookahead->tag != CLOSE_PAR)
-				{
-					if (lookahead->tag == ID)
-					{
-						// Resolve o argumento ID no escopo de quem faz a chamada (TSL ativa e, se ausente, TSG),
-						// evitando acessar function->table_symbols_local (TSL da funcao chamada, que pode ser NULL).
-						type_symbol_table_entry *search_symbol = NULL;
-
-						if (active_local_table != NULL)
-							search_symbol = sym_find(lookahead->lexema, active_local_table);
-
-						if (search_symbol == NULL)
-							search_symbol = sym_find(lookahead->lexema, &global_symbol_table_variables);
-
-						if (search_symbol != NULL)
-						{
-							if (search_symbol->type != INT && search_symbol->type != FLOAT && search_symbol->type != CHAR && search_symbol->type != STRING)
-							{
-								printf("[ERRO] TIPO DE VARIAVEL NA TS DECLARADA DESCONHECIDA.\n");
-								return false;
-							}
-							params[cont_params].tag = search_symbol->type;
-							if (search_symbol->type == CHAR || search_symbol->type == STRING)
-							{
-								strcpy(params[cont_params].lexema, lookahead->lexema);
-							}
-							else if (search_symbol->type == INT)
-							{
-								if (search_symbol->value != NULL && search_symbol->value != 0)
-								{
-									params[cont_params].value = atoi(search_symbol->value);
-								}
-								else
-									params[cont_params].value = 0;
-							}
-							else
-							{
-								if (search_symbol->value != NULL && search_symbol->value != 0)
-								{
-									params[cont_params].value = atof(search_symbol->value);
-								}
-								else
-									params[cont_params].value = 0;
-							}
-							cont_params++;
-						}
-						else
-						{
-							printf("[ERRO] VARIAVEL '%s', Não declarada na TS\n", lookahead->lexema);
-							return false;
-						}
-					}
-					
-					else if (lookahead->tag == NUM_INT)
-					{
-						params[cont_params].tag = INT; // para facilitar a comparação depois
-						params[cont_params].value = atoi(lookahead->lexema);
-						cont_params++;
-					}
-					else if (lookahead->tag == NUM_FLOAT)
-					{
-						params[cont_params].tag = FLOAT; // para facilitar a comparação depois
-						params[cont_params].value = atof(lookahead->lexema);
-						cont_params++;
-					}
-					else if (lookahead->tag == CHAR || lookahead->tag == STRING)
-					{
-						params[cont_params].tag = lookahead->tag;
-						sym_string_declare(lookahead->lexema); // declara a string na tabela de strings e gera o codigo
-						strcpy(params[cont_params].lexema, lookahead->lexema);
-						cont_params++;
-					}
-					match(lookahead->tag);
-					if (cont_params > function->n_params)
-					{
-						printf("A função espera %d argumentos mas esta recebendo mais do que o esperado.\n ", function->n_params);
-						return false;
-					}
-					if (params[(cont_params - 1)].tag != function->params[(cont_params - 1)].type)
-					{
-						printf("[ERRO] TIPO DE ARGUMENTO INVALIDO PARA FUNÇÂO DECLARADA. ESPERADO: %d, PROCESSADO: %d\n", function->params[(cont_params - 1)].type, params[(cont_params - 1)].tag);
-						return false;
-					}
-					if (lookahead->tag == COMMA)
-					{
-						match(COMMA);
-					}
-				}
-				if (cont_params != function->n_params)
-				{
-					printf("Quantidade de Parametros/argumentos incorreto. Esperado: %d, Processado: %d\n", function->n_params, cont_params);
-					return false;
-				}
-				match(CLOSE_PAR);
-				match(SEMICOLON);
-				gen_jal_label_name(function->label); // chama a geração de codigo jal para a função chamada
-				return true;
-				// TODO: Verifica se lista de parametros eh compativel com declaracao // nem lembro se implementei isso aqui 
-			}
-			else
-			{
-				printf("[ERRO] Tentativa de chamada de funcao nao declarada,\n");
-				return false;
-			}
+			/* Como comando, a chamada usa a validação das expressões, mas solicita que
+			 * gen_call descarte o retorno e exige seu próprio ponto e vírgula. */
+			if (!function_call(id_name, false) || !match(SEMICOLON))
+			    return ERROR;
+			return true;
 		}
 		//     Gera codigo de atribuicao
 	}
-	else if ((lookahead->tag == ENDTOKEN) || (lookahead->tag == END))
+	else if (lookahead->tag == END)
 	{
 		return false;
 	}
@@ -714,8 +719,10 @@ int statement(void)
 	{
 		printf("[ERRO] Comando desconhecido.\nTag=%d; Lexema=%s\n", lookahead->tag,
 			   lookahead->lexema);
-		return false;
+		return ERROR;
 	}
+	fprintf(stderr, "[ERRO] Esperado atribuicao ou chamada.\n");
+	return ERROR;
 }
 
 /**
@@ -723,24 +730,30 @@ int statement(void)
  *        no padrao 'id op_rel expr'
  *
  */
-////// TODO
-int B()
+/* Resolve e carrega o identificador esquerdo, reconhece a expressão direita
+ * e exige tipos iguais antes de pedir ao gerador um resultado booleano. */
+int B(void)
 {
 	int operator;
-	char lexema_of_id[MAX_CHAR];
-	strcpy(lexema_of_id, lookahead->lexema);
-	match(ID);
-	// gen_id(lexema_of_id);
-	if (boolOperator(&operator))
+	char name[MAX_CHAR];
+	if (!match_id(name))
+		return false;
+	/* Resolve o endereço da esquerda no quadro ativo ou na seção de dados. */
+	int offset;
+	type_symbol_table_entry *left = resolve_variable(name, &offset);
+	if (left == NULL || !boolOperator(&operator))
+		return false;
+	/* Empilha o identificador resolvido antes de E gerar o operando direito. */
+	gen_load(left, offset);
+	if (!E())
+		return false;
+	if (left->type != expression_type)
 	{
-		E();
-		gen_bool(operator);
-		return true;
-	}
-	else
-	{
+		fprintf(stderr, "[ERRO] Tipos incompativeis na comparacao com '%s'.\n", name);
 		return false;
 	}
+	gen_bool(operator, expression_type);
+	return true;
 }
 
 int boolOperator(int *operator)
@@ -770,6 +783,16 @@ int boolOperator(int *operator)
 //------
 /* Funções que representam a gramatica que reconhece expressoes aritmeticas */
 /* Elaborada nas primeiras aulas */
+/* Cada produção deixa em expression_type o tipo do valor que reconheceu.
+ * A igualdade de tipos mantém a regra de compatibilidade usada nas assinaturas. */
+static int arithmetic_types(int left, int right, int operator)
+{
+	if (left == right && (left == INT || left == FLOAT))
+		return true;
+	fprintf(stderr, "[ERRO] Operandos numericos de mesmo tipo esperados para '%c'.\n", operator);
+	return false;
+}
+
 int E()
 {
 	int b1, b2;
@@ -779,45 +802,19 @@ int E()
 	return b1 && b2;
 }
 
+/* Conserva o tipo esquerdo enquanto T processa o direito; só emite a operação
+ * após validar ambos. Emitir antes da recursão acumula soma e subtração pela esquerda. */
 int ER()
 {
-	if (lookahead->tag == '+')
-	{
-		int b1, b2;
-		match('+');
-		b1 = T();
-		genAdd();
-		if (b1)
-			b2 = ER();
-		return b1 && b2;
-	}
-	else if (lookahead->tag == '-')
-	{
-		int b1, b2;
-		match('-');
-		b1 = T();
-		genSub();
-		if (b1)
-			b2 = ER();
-		return b1 && b2;
-		// } else if (lookahead -> tag == ')') {
-		//     return true;
-		// } else if (lookahead -> tag == ENDTOKEN) {
-		//     return true;
-		// } else if (lookahead -> tag == '*') {
-		//     return true;
-		// } else if (lookahead -> tag == '/') {
-		//     return true;
-		// OU PODEMOS FAZER EM UM UNICO ELSE IF.
-	}
-	else if (lookahead->tag == ')' || lookahead->tag == '*' || lookahead->tag == '/' || lookahead->tag == ENDTOKEN || lookahead->tag == SEMICOLON)
-	{
+	int oper = lookahead->tag;
+	if (oper != '+' && oper != '-')
 		return true;
-	}
-	else
-	{
+	int left = expression_type;
+	match(oper);
+	if (!T() || !arithmetic_types(left, expression_type, oper))
 		return false;
-	}
+	gen_arithmetic(oper, left);
+	return ER();
 }
 
 int T()
@@ -829,54 +826,25 @@ int T()
 	return b1 && b2;
 }
 
+/* Aplica a validação de ER a produtos e divisões, trabalhando com F para
+ * manter a precedência sobre soma e subtração. */
 int TR()
 {
-	if (lookahead->tag == '*')
-	{
-		int b1, b2;
-		match('*');
-		b1 = F();
-		genMult();
-		if (b1)
-			b2 = TR();
-		return b1 && b2;
-	}
-	else if (lookahead->tag == '/')
-	{
-		int b1, b2;
-		match('/');
-		b1 = F();
-		genDiv();
-		if (b1)
-			b2 = TR();
-		return b1 && b2;
-	}
-	else if (lookahead->tag == ')')
-	{
+	int oper = lookahead->tag;
+	if (oper != '*' && oper != '/')
 		return true;
-	}
-	else if (lookahead->tag == ENDTOKEN)
-	{ // EOF
-		return true;
-	}
-	else if (lookahead->tag == '+')
-	{
-		return true;
-	}
-	else if (lookahead->tag == '-')
-	{
-		return true;
-	}
-	else if (lookahead->tag == SEMICOLON)
-	{
-		return true;
-	}
-	else
-	{
+	int left = expression_type;
+	match(oper);
+	if (!F() || !arithmetic_types(left, expression_type, oper))
 		return false;
-	}
+	gen_arithmetic(oper, left);
+	return TR();
 }
 
+/* Cada fator empilha um valor e informa expression_type. O lexema distingue
+ * literais das palavras de tipo. Strings são cadastradas para emissão posterior
+ * na seção de dados; ID seguido de parêntese usa function_call com retorno
+ * preservado; variável usa resolve_variable e gen_load. */
 int F()
 {
 	if (lookahead->tag == '(')
@@ -888,36 +856,48 @@ int F()
 			b2 = match(')');
 		return b1 && b2;
 	}
-	else if (lookahead->tag == NUM_INT || lookahead->tag == NUM_FLOAT)
+	else if ((lookahead->tag == NUM_INT || lookahead->tag == NUM_FLOAT) && isdigit((unsigned char)lookahead->lexema[0]))
 	{
-		int b1, num = lookahead->tag; // num é uma gambiarra pois serve para aceitar tanto float quanto int, assim ele só pula o numero
-		char lexema[MAX_TOKEN];
-		strcpy(lexema, lookahead->lexema);
-		b1 = match(num); // utiliza-se da gambiarra aqui.
-		genNum(lexema);
-		return b1;
+		int tag = lookahead->tag;
+		expression_type = tag == NUM_INT ? INT : FLOAT;
+		gen_number(lookahead->lexema, expression_type);
+		return match(tag);
+	}
+	else if (lookahead->tag == CHAR && lookahead->lexema[0] == '\'')
+	{
+		gen_char((unsigned char)lookahead->lexema[1]);
+		expression_type = CHAR;
+		return match(CHAR);
+	}
+	else if (lookahead->tag == STRING && lookahead->lexema[0] == '"')
+	{
+		type_symbol_table_string_entry *literal = sym_string_find(lookahead->lexema);
+		if (literal == NULL)
+			literal = sym_string_declare(lookahead->lexema);
+		if (literal == NULL)
+			return false;
+		gen_string(literal->name);
+		expression_type = STRING;
+		return match(STRING);
 	}
 	else if (lookahead->tag == ID)
     {
         // Fator identificador em expressao: busca primeiro na TSL da funcao em analise
         // (se existir) e, caso nao encontre, busca na tabela global (TSG).
-        type_symbol_table_entry *simbolo = NULL;
-
-        if (active_local_table != NULL)
-            simbolo = sym_find(lookahead->lexema, active_local_table);
-
+		char name[MAX_CHAR];
+		strcpy(name, lookahead->lexema);
+		match(ID);
+		if (lookahead->tag == OPEN_PAR)
+			return function_call(name, true);
+        /* A carga usa a mesma entrada e o mesmo deslocamento da busca por escopo. */
+        int offset;
+        type_symbol_table_entry *simbolo = resolve_variable(name, &offset);
         if (simbolo == NULL)
-            simbolo = sym_find(lookahead->lexema, &global_symbol_table_variables);
-
-        if (simbolo == NULL)
-        {
-            printf("[ERRO] Variavel '%s' nao declarada.\n",
-                   lookahead->lexema);
             return false;
-        }
 
-        /* Aqui o gerador deve carregar o valor da variavel encontrada. */
-        return match(ID);
+        gen_load(simbolo, offset);
+		expression_type = simbolo->type;
+		return true;
     }
 	else
 	{
@@ -957,19 +937,34 @@ int main(int argc, char *argv[])
 	strcpy(output_file_name, argv[1]);
 	strcat(output_file_name, ".asm");
 	output_file = fopen(output_file_name, "w+");
+	/* Falha ao abrir a saída interrompe a compilação antes de usar o FILE. O
+	 * fechamento abaixo verifica erros de escrita; o código de saída distingue
+	 * sucesso de falha para permitir validação por scripts. */
+	if (output_file == NULL)
+	{
+		perror(output_file_name);
+		return EXIT_FAILURE;
+	}
 
-	sucess = program(); // Chamada da derivacao/funcao inicial da gramatica
+	sucess = program();
+	free(lookahead);
+	/* A escrita pode falhar durante a emissão ou ao descarregar o buffer final. */
+	int write_failed = ferror(output_file);
+	if (fclose(output_file) == EOF || write_failed)
+	{
+		fprintf(stderr, "[ERRO] Falha ao gravar o assembly em '%s'.\n", output_file_name);
+		return EXIT_FAILURE;
+	}
 
 	if (sucess != true)
 	{
-		printf("\t[ERRO] FALHA NA COMPILACAO DO PROGRAMA\n\n");
+		fprintf(stderr, "[ERRO] Falha na compilacao do programa.\n");
+		return EXIT_FAILURE;
 	}
-	else
-	{
-		printSTString();
-		printSTVariables(&global_symbol_table_variables);
-		printSTFunc();
-		fclose(output_file);
-	}
-	return 1;
+
+	printSTString();
+	printSTVariables(&global_symbol_table_variables);
+	printSTFunc();
+
+	return EXIT_SUCCESS;
 }

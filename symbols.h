@@ -19,7 +19,6 @@
 #define MAX_CHAR 32
 #define MAX_PARAMS 8
 #define MAX_FUNCS 64
-#define MAX_STRINGSZ 512
 #define MAX_STRINGS 64
 #define MAX_TOKSZ 256
 
@@ -43,10 +42,12 @@ struct st_symbol_table_variables
 typedef struct st_symbol_table_variables type_symbol_table_variables;
 
 // Entrada da tabela de simbolos de strings
+/* Preserva o lexema com aspas; gen_data_section as remove ao emitir os bytes.
+ * A capacidade vem de struct_compiler.h, também usado pelo léxico e runtime. */
 struct st_sym_string_entry
 {
 	char name[MAX_TOKSZ];
-	char value[MAX_STRINGSZ];
+	char value[MAX_STRINGSZ + 2]; /* Preserva as aspas do lexema. */
 };
 typedef struct st_sym_string_entry type_symbol_table_string_entry;
 
@@ -88,6 +89,9 @@ type_symbol_table_entry *sym_declare(char *name, int type, void *value, // ou in
 	// implementar e verificar se esta correto.
 	// Manipulacao da TS de funcoes
 	type_symbol_table_func_entry *sym_func_find(char *f_name);
+	/* Registra assinatura única e devolve a entrada, ou NULL em erro. A TSL começa
+	 * nula e é publicada por func_code após validar a definição. Os valores de cada
+	 * execução ficam no quadro de pilha; esta tabela descreve os símbolos. */
 	type_symbol_table_func_entry *sym_func_declare(char *name, int type, type_symbol_table_entry params[MAX_PARAMS], int n_params);
 	
 	void initSymbolTableVariables(type_symbol_table_variables *stv);

@@ -14,6 +14,9 @@
 // Definicao de constantes para todo o compilador
 #define MAX_CHAR 32
 #define MAX_TOKEN 32
+/* Capacidade compartilhada por léxico, tabelas, gerador e runtime para que
+ * a aceitação dos literais corresponda ao tamanho dos blocos copiados. */
+#define MAX_STRINGSZ 512 /* Capacidade em bytes, incluindo o terminador. */
 
 #define true 1  // por conveniencia, para facilitar leitura de codigo
 #define false 0 // por conveniencia, para facilitar leitura de codigo
@@ -62,10 +65,12 @@
 #define LT '<'
 
 // Definicao da estrutura de dados 'token'
+/* O lexema ampliado comporta strings com aspas e terminador. getToken mantém
+ * limites menores para números e identificadores, antes de copiá-los para o token. */
 struct st_token
 {
     int tag;
-    char lexema[MAX_CHAR];
+    char lexema[MAX_STRINGSZ + 2]; /* Literal com as duas aspas. */
     int value;
 };
 typedef struct st_token type_token;

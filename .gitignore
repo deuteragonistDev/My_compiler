@@ -68,6 +68,10 @@ checklist_compilador_parte_2.md
 .codex/log/
 .codex/config.local.toml
 AGENTS.override.md
+.agents/
+AGENTS.md
+AUDITORIA_REQUISITOS_COMPILADOR.md
+Enunciado.md
 
 # Variáveis de ambiente e credenciais
 .env
