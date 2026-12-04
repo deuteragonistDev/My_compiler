@@ -10,9 +10,8 @@
 // Inclusao do cabecalho
 #include "synt.h"
 #include "gen.h"
-#include "struct_compiler.h"
-#include "symbols.h"
-#include <stdint.h>
+#include "lex.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +42,7 @@ static type_token *return_tokens[3];
 static int return_token_count;
 
 /**
- * @brief Verifica se o proximo caracter (a frente) na cadeia eh o esperado
+ * @brief Consome o próximo token quando sua categoria corresponde à esperada.
  *
  * @param token_tag (int) codigo do token a ser verificado
  * @return int true/false
@@ -288,7 +287,7 @@ int func_code(void){
                                     free(local);
                                     return ERROR;
                                 }
-                                if (sym_declare(lookahead->lexema, type_param, NULL, local) == NULL){
+                                if (sym_declare(lookahead->lexema, type_param, local) == NULL){
 									free(local);
 									return ERROR;
 								}
@@ -438,7 +437,7 @@ int declaration(type_symbol_table_variables*stv)
 			else
 			{
 				ok2 = match(SEMICOLON);
-				return ok2 && sym_declare(var_name, var_type, NULL, stv) != NULL;
+				return ok2 && sym_declare(var_name, var_type, stv) != NULL;
 			}
 		} // Declaracao de FUNCAO
 		else if (lookahead->tag == OPEN_PAR)
@@ -514,20 +513,7 @@ int declaration(type_symbol_table_variables*stv)
 			return false;
 		}
 	}
-	else if (lookahead->tag == ENDTOKEN || lookahead->tag == BEGIN || lookahead->tag == END ||
-			 lookahead->tag == ID || lookahead->tag == READ || lookahead->tag == WRITE ||
-			 lookahead->tag == IF || lookahead->tag == WHILE || lookahead->tag == RETURN)
-	{
-		// Fim da secao de declaracoes (transicao vazia): ocorre ao encontrar 'begin'/'end',
-		// fim de arquivo ou o primeiro token de um comando no corpo de uma funcao.
-
-		return false;
-	}
-	else
-	{
-		printf("[ERRO] Tipo desconhecido: %d %s.\n", lookahead->tag, lookahead->lexema);
-		return false;
-	}
+	return false;
 }
 
 /**
@@ -635,9 +621,6 @@ int statement(void)
 	 * de $sp, $fp e $ra. */
 	else if (lookahead->tag == RETURN)
 	{
-		// Ramo proprio para o comando 'return expressao;':
-		// consome RETURN, valida a expressao aritmetica em E() (que resolve escopo em F())
-		// e somente apos sucesso consome o ';' final; em caso de falha devolve ERROR.
 		if (active_function == NULL) {
 			fprintf(stderr, "[ERRO] Return fora de funcao.\n");
 			return ERROR;
@@ -730,14 +713,9 @@ int statement(void)
 	}
 
 	
-	/**
-	* @note : esta parte da função reconhece atribuição de valor para variaveis ja inclusas na tabela de simbolos
-	*/
 	else if (lookahead->tag == ID)
 	{
 		char id_name[MAX_TOKSZ];
-		// TODO:
-		// Verifica se a variavel ID está na TS
 		strcpy(id_name, lookahead->lexema);
 		match(ID);
 		if (lookahead->tag == ASSIGN)
@@ -769,7 +747,6 @@ int statement(void)
 			    return ERROR;
 			return true;
 		}
-		//     Gera codigo de atribuicao
 	}
 	else if (lookahead->tag == END)
 	{
@@ -1008,9 +985,6 @@ int F()
 		return false;
 	}
 }
-/*fim da importação */
-//------
-
 //--------------------- MAIN -----------------------
 
 /**

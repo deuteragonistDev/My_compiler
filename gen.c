@@ -11,6 +11,7 @@
 // Inclusao do cabecalho
 #include "gen.h"
 #include <inttypes.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -160,11 +161,9 @@ void gen_data_section(void)
 {
     int i, n;
     fprintf(output_file, "\n.data\n");
-    /* O buffer de read char é próprio das syscalls MIPS; não usa o runtime C. */
+    /* A leitura de char usa um buffer de linha para consumir a quebra de linha. */
     fprintf(output_file, "__io_line: .space %d\n", MAX_STRINGSZ);
-    // processa cada simbolo da tabela e gera um ponteiro para cada variavel na memoria
-    /* Mantém armazenamento zerado por tipo, não os bytes de "%d" ou "%lf".
-     * O alinhamento de quatro bytes é necessário para lw, sw e a FPU MIPS. */
+    /* lw, sw e a FPU MIPS exigem alinhamento de quatro bytes. */
     n = global_symbol_table_variables.n_variables;
     for (i = 0; i < n; i++)
     {
@@ -461,8 +460,6 @@ void gen_write(int type)
         adjust_sp(slot_bytes(STRING));
 }
 
-/* Interface usada pelo sintático atual. As quatro operações acima conservam
- * a divisão do gerador original. */
 void gen_arithmetic(int oper, int type)
 {
     switch (oper)

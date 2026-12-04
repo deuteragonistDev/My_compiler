@@ -13,8 +13,7 @@
 
 // Definicao de constantes para todo o compilador
 #define MAX_CHAR 32
-#define MAX_TOKEN 32
-/* Capacidade compartilhada por léxico, tabelas, gerador e runtime para que
+/* Capacidade compartilhada por léxico, tabelas e gerador para que
  * a aceitação dos literais corresponda ao tamanho dos blocos copiados. */
 #define MAX_STRINGSZ 512 /* Capacidade em bytes, incluindo o terminador. */
 
@@ -24,7 +23,6 @@
 // Definicao dos codigos dos tokens
 #define ENDTOKEN '\0'
 #define ERROR -1
-// #define NUM 1 //assim que implementar para float devo retirar esta linha!
 #define NUM_INT 1
 #define NUM_FLOAT 2
 
@@ -40,19 +38,19 @@
 
 // KeyWords
 #define ID 256
-#define IF 257    // implementar // ok
-#define ELSE 258  // implementar // ok
-#define THEN 259  // implementar // não sei se é pra implementar não...
-#define WHILE 260 // implementar // ok
-#define DO 261    // implementar // também não sei...
+#define IF 257
+#define ELSE 258
+#define THEN 259
+#define WHILE 260
+#define DO 261
 #define READ 262
 #define WRITE 263
 #define INT 264
 #define STRING 265
 #define FLOAT 266
 #define CHAR 267
-#define BEGIN 268 // ok
-#define END 269   // ok
+#define BEGIN 268
+#define END 269
 #define RETURN 270
 
 // Operadores
@@ -71,7 +69,6 @@ struct st_token
 {
     int tag;
     char lexema[MAX_STRINGSZ + 2]; /* Literal com as duas aspas. */
-    int value;
 };
 typedef struct st_token type_token;
 

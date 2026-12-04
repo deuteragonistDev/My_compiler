@@ -15,12 +15,6 @@ gen.o: gen.c gen.h symbols.h struct_compiler.h
 symbols.o: symbols.c symbols.h gen.h struct_compiler.h
 	gcc -c -g symbols.c
 
-tstLex: lex.o tst_lex.o
-	gcc -o tstLexCompiler lex.o tst_lex.o -I. -g
-
-tst_lex.o: tst_lex.c
-	gcc -c -g tst_lex.c
-
 clean:
 	rm *.o compiler
 all_clean:

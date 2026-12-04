@@ -10,38 +10,38 @@
 
 // Inclusao do cabecalho
 #include "lex.h"
-#include "struct_compiler.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-// Variaveis globais
-int pos;
-FILE *input_file;
-// Definicao e inicializacao de estrutura
-type_token key_words[] = {
-	{IF, "if", 0},
-	{THEN, "then", 0},
-	{ELSE, "else", 0},
-	{WHILE, "while", 0},
-	{DO, "do", 0},
-	// {NUM, "integer", 0}, // Deve se comentar após implementar o NUM_INT e NUM_FLOAT. att: OK!
-	{NUM_INT, "integer", 0},
-	{NUM_FLOAT, "Floating", 0},
-	{READ, "read", 0},
-	{WRITE, "write", 0},
-	{INT, "int", 0},
-	{FLOAT, "float", 0},
-	{STRING, "string", 0},
-	{CHAR, "char", 0},
-	{BEGIN, "begin", 0},
-	{RETURN, "return", 0},
-	{END, "end", 0},
-	{EQUAL, "==", 0},
-	{NE, "!=", 0},
-	{GE, ">=", 0},
-	{LE, "<=", 0}};
+static type_token *keyWordFind(char *word);
+
+static FILE *input_file;
+static type_token key_words[] = {
+	{IF, "if"},
+	{THEN, "then"},
+	{ELSE, "else"},
+	{WHILE, "while"},
+	{DO, "do"},
+	{NUM_INT, "integer"},
+	{NUM_FLOAT, "Floating"},
+	{READ, "read"},
+	{WRITE, "write"},
+	{INT, "int"},
+	{FLOAT, "float"},
+	{STRING, "string"},
+	{CHAR, "char"},
+	{BEGIN, "begin"},
+	{RETURN, "return"},
+	{END, "end"},
+	{EQUAL, "=="},
+	{NE, "!="},
+	{GE, ">="},
+	{LE, "<="}};
 
 /**
- * @brief Processo de inicializacao do lexico. Recebe o arquivo de entrada
- * contendo codigo e carrega-o em memoria.SS
+ * @brief Abre o arquivo-fonte para leitura de tokens.
  *
  */
 void initLex(char input_file_name[])
@@ -55,8 +55,7 @@ void initLex(char input_file_name[])
 }
 
 /**
- * @brief Analisa o proximo comando no código de entrada e retorna estrutura de
- * dados com Token correspondente (ponteiro).
+ * @brief Lê e devolve o próximo token da entrada.
  *
  * @return type_token*
  */
@@ -112,7 +111,6 @@ type_token *getToken()
 			buffer[pos_buffer] = '\0';
 			token->tag = NUM_FLOAT;
 			strcpy(token->lexema, buffer);
-			token->value = 0;
 		}
 		else
 		{
@@ -142,14 +140,12 @@ type_token *getToken()
 		{ // Palavra reservada
 			token->tag = key_found->tag;
 			strcpy(token->lexema, key_found->lexema);
-			token->value = key_found->value;
 			// o token sera retornado no final da funcao
 		}
 		else
 		{ // Identificador
 			token->tag = ID;
 			strcpy(token->lexema, buffer);
-			token->value = 0;
 		}
 	}
 	// Verifica se PLUS (+)
@@ -157,56 +153,48 @@ type_token *getToken()
 	{
 		token->tag = PLUS;
 		strcpy(token->lexema, "+");
-		token->value = 0;
 	}
 	// Verifica se MINUS (-)
 	else if (ch == MINUS)
 	{
 		token->tag = MINUS;
 		strcpy(token->lexema, "-");
-		token->value = 0;
 	}
 	// Verifica se MULT (*)
 	else if (ch == MULT)
 	{
 		token->tag = MULT;
 		strcpy(token->lexema, "*");
-		token->value = 0;
 	}
 	// Verifica se DIV (/)
 	else if (ch == DIV)
 	{
 		token->tag = DIV;
 		strcpy(token->lexema, "/");
-		token->value = 0;
 	}
 	// Verifica se OPEN_PAR -> "("
 	else if (ch == OPEN_PAR)
 	{
 		token->tag = OPEN_PAR;
 		strcpy(token->lexema, "(");
-		token->value = 0;
 	}
 	// Verifica se CLOSE_PAR -> ")"
 	else if (ch == CLOSE_PAR)
 	{
 		token->tag = CLOSE_PAR;
 		strcpy(token->lexema, ")");
-		token->value = 0;
 	}
 	// Verifica se SEMICOLON -> ';'
 	else if (ch == SEMICOLON)
 	{
 		token->tag = SEMICOLON;
 		strcpy(token->lexema, ";");
-		token->value = 0;
 	}
 	// Verifica se COMMA - > ","
 	else if (ch == COMMA)
 	{
 		token->tag = COMMA;
 		strcpy(token->lexema, ",");
-		token->value = 0;
 	}
 	// Verifica se EQUAL ou ASSIGN -> '==' ou '='
 	else if (ch == ASSIGN)
@@ -217,14 +205,12 @@ type_token *getToken()
 		{
 			token->tag = EQUAL;
 			strcpy(token->lexema, "==");
-			token->value = 0;
 		}
 		else
 		{
 			ungetc(ch, input_file);
 			token->tag = ASSIGN;
 			strcpy(token->lexema, "=");
-			token->value = 0;
 		}
 	}
 	// Verifica se LT ou LE -> '<' ou '<='
@@ -236,17 +222,15 @@ type_token *getToken()
 		{
 			token->tag = LE;
 			strcpy(token->lexema, "<=");
-			token->value = 0;
 		}
 		else
 		{
 			ungetc(ch, input_file);
 			token->tag = LT;
 			strcpy(token->lexema, "<");
-			token->value = 0;
 		}
 	}
-	// Verifica se GT ou GE -> '<' ou '<='
+	// Verifica se GT ou GE -> '>' ou '>='
 	else if (ch == GT)
 	{
 		// Primeiro trata '>='
@@ -255,14 +239,12 @@ type_token *getToken()
 		{
 			token->tag = GE;
 			strcpy(token->lexema, ">=");
-			token->value = 0;
 		}
 		else
 		{
 			ungetc(ch, input_file);
 			token->tag = GT;
 			strcpy(token->lexema, ">");
-			token->value = 0;
 		}
 	}
 	// Verifica aspas duplas -> String
@@ -290,7 +272,6 @@ type_token *getToken()
 		token->lexema[pos_buffer++] = '"';
 		token->lexema[pos_buffer] = '\0';
 		token->tag = STRING;
-		token->value = 0;
 	}
 	else if (ch == '\'')
 	{
@@ -303,14 +284,12 @@ type_token *getToken()
 			printf("[ERRO] Char nao fechado\n");
 			token->tag = ERROR;
 			strcpy(token->lexema, "");
-			token->value = 0;
 			return token;
 		}
 		buffer[pos_buffer++] = ch;
 		buffer[pos_buffer] = ENDTOKEN; // insere \0 no final da string
 		token->tag = CHAR;
 		strcpy(token->lexema, buffer);
-		token->value = 0;
 	}
 	else if (ch == '!')
 	{
@@ -327,7 +306,6 @@ type_token *getToken()
 			token->tag = ERROR;
 			strcpy(token->lexema, "!");
 		}
-		token->value = 0;
 	}
 	// Verifica se FIM DE ARQUIVO (EOF)
 	else if (ch == EOF)
@@ -357,11 +335,11 @@ token_longo:
  * @brief Busca na lista de palavras reservadas o parâmetro informado,
  * retornando o respectivo token, ou nulo caso nao exista.
  *
- * @param char* palavra a ser verificada se corresponde a uma palavra reservada.
+ * @param word palavra a ser verificada se corresponde a uma palavra reservada.
  * @return type_token* com o endereco de memoria do token correspondente, ou
  * nulo.
  */
-type_token *keyWordFind(char *word)
+static type_token *keyWordFind(char *word)
 {
 	int i;
 	i = 0;

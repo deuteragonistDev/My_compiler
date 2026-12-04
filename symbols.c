@@ -9,19 +9,12 @@
 #include "symbols.h"
 #include "gen.h"
 #include <stdio.h>
-
-
-// extern int nstringconsts;
-// int sympos = 0;
-// int nstringconsts = 0;
-// int symfuncspos = 0; //Sera usado posteriormente
-// int stack_pos = 0;
+#include <string.h>
 
 // Variaveis globais
 type_symbol_table_variables global_symbol_table_variables;
 type_symbol_table_string symbol_table_string;
-// type_symbol_function symfuncs[MAX_FUNCS];
-type_symbol_table_func symbol_table_func; // implementar eu acho
+type_symbol_table_func symbol_table_func;
 
 /**
 * @brief Busca pelo simbolo na tabela de variaveis
@@ -49,19 +42,18 @@ type_symbol_table_entry *sym_find(char *s, type_symbol_table_variables *stv)
 *
 * @param name
 * @param type
-* @param addr
-* @return type_symbol*
+* @param stv tabela de destino
+* @return type_symbol_table_entry*
 */
 /* O ponteiro devolvido deve identificar a entrada inserida. Incrementa-se o
  * contador de vagas, mantendo n_var no símbolo atual para não devolver a próxima entrada. */
-type_symbol_table_entry *sym_declare(char *name, int type, void *value, type_symbol_table_variables *stv)
+type_symbol_table_entry *sym_declare(char *name, int type, type_symbol_table_variables *stv)
 {
 	if (stv->n_variables < MAX_SYMBOLS)
 	{ // Verifica se eh possivel declarar mais variavel
 		int n_var;
 		n_var = stv->n_variables;
 		stv->variable[n_var].type = type;
-		stv->variable[n_var].value = value;
 		strcpy(stv->variable[n_var].name, name);
 		stv->n_variables++;
 		/* n_var identifica a entrada inserida; n_variables já aponta para a próxima vaga. */
@@ -151,8 +143,8 @@ type_symbol_table_func_entry *sym_func_find(char *f_name)
 * @param name nome da funcao
 * @param type tipo da funcao
 * @param params lista de parametros
-* @param nparams quantidade de parametros
-* @return type_symbol_function_entry* posicao de memoria da funcao inserida
+* @param n_params quantidade de parametros
+* @return type_symbol_table_func_entry* posicao de memoria da funcao inserida
 */
 /* Valida capacidade, lista e unicidade antes de escrever na TSF. Isso evita
  * publicar assinaturas inválidas ou duplicadas. O rótulo vem do mesmo gerador
@@ -160,7 +152,7 @@ type_symbol_table_func_entry *sym_func_find(char *f_name)
 type_symbol_table_func_entry *sym_func_declare(char *name, int type, type_symbol_table_entry params[MAX_PARAMS], int n_params)
 {
 	int i, pos;
-	if (symbol_table_func.n_funcs < MAX_FUNCS) // verifica se fda pra criar mais funçao
+	if (symbol_table_func.n_funcs < MAX_FUNCS)
 	{
 		/* Valida a assinatura antes de escrever na próxima entrada da TSF. */
 		if (n_params < 0 || n_params > MAX_PARAMS || (n_params > 0 && params == NULL))
@@ -196,7 +188,7 @@ type_symbol_table_func_entry *sym_func_declare(char *name, int type, type_symbol
 }
 
 /**
-* @brief Inicializa tabela de simbolos de variaveis globais
+* @brief Inicializa tabela de simbolos de variaveis
 *
 * @param stv
 */
@@ -208,9 +200,7 @@ void initSymbolTableVariables(type_symbol_table_variables *stv)
 	{
 		strcpy(stv->variable[i].name, "");
 		stv->variable[i].type = -1;
-		stv->variable[i].value = 0;
 	}
-	stv->next = NULL;
 }
 
 /**
@@ -272,7 +262,7 @@ void printSTString()
 }
 
 /// Para DEBUG - Impressao da tabela de simbolos de funcoes
-/* Mantém a inspeção da TSF e da TSL da main. Os valores em execução ficam
+/* Exibe a TSF e as TSLs das funções definidas. Os valores em execução ficam
  * nos quadros MIPS; aqui são apresentados os símbolos conhecidos na compilação. */
 void printSTFunc()
 {
@@ -301,10 +291,6 @@ void printSTFunc()
 			{
 				printf("\t\tlocal[%d].name: %s\n", j, tsl->variable[j].name);
 				printf("\t\tlocal[%d].type: %d\n", j, tsl->variable[j].type);
-				if ((tsl->variable[j].type == STRING || tsl->variable[j].type == CHAR) && tsl->variable[j].value != NULL)
-				{
-					printf("\t\tlocal[%d].value: %s\n", j, (char *)tsl->variable[j].value);
-				}
 			}
 		}
 		else

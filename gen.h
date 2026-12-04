@@ -9,12 +9,6 @@
 #ifndef _GEN_H_
 #define _GEN_H_
 
-#include <ctype.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "struct_compiler.h"
 #include "symbols.h"
 
 /* Todo escalar ocupa uma palavra de avaliação. Strings são copiadas por valor. */
